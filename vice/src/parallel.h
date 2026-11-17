@@ -90,6 +90,16 @@ void parallel_ext_set_bus(uint8_t b);
 /* data lines without the additional device */
 uint8_t parallel_bus_without_ext(void);
 
+/* simlink: externer Teilnehmer am IEEE-Bus (parallel-simlink.c), meldet
+   sich als Listener an */
+void parallel_ext_notify(void);                 /* Leitungen von PET/Laufwerk geaendert */
+void parallel_ext_sync(CLOCK clk);              /* vor dem Lesen der IEEE-Leitungen */
+void parallel_ext_reset(void);                  /* Reset des Rechners (IFC) */
+#define parallel_bus_vice() parallel_bus_without_ext()  /* Datenleitungen ohne externen Teilnehmer */
+extern void (*parallel_ext_srq_hook)(int active, CLOCK clk);
+int parallel_simlink_resources_init(void);
+int parallel_simlink_cmdline_options_init(void);
+
 /* methods to set handshake lines active for the devices */
 void parallel_set_eoi(uint8_t mask);
 void parallel_set_ndac(uint8_t mask);

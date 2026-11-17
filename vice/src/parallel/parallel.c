@@ -897,11 +897,17 @@ PARALLEL_CPU_SET_LINE(atn, cpu, CPU)
 
 int parallel_resources_init(void)
 {
+    if (parallel_simlink_resources_init() < 0) {
+        return -1;
+    }
     return iec_ieee_device_resources_init(set_ieee_device_enable);
 }
 
 int parallel_cmdline_options_init(void)
 {
+    if (parallel_simlink_cmdline_options_init() < 0) {
+        return -1;
+    }
     return iec_ieee_device_cmdline_options_init();
 }
 

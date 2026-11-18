@@ -441,6 +441,10 @@ extern void (*drive_statlog_text_fn)(unsigned int unit, unsigned int drive,
                                      CLOCK main_clk, CLOCK drive_clk);
 CLOCK drive_event_main_clock_at(struct diskunit_context_s *unit, CLOCK dclk);
 CLOCK drive_event_main_clock(struct diskunit_context_s *unit);
+/* simlink: Abgleich mit externen Teilnehmern vor jedem Nachziehen der Laufwerke */
+void drive_ext_sync_add(void (*hook)(CLOCK clk_value));
+void drive_ext_sync_remove(void (*hook)(CLOCK clk_value));
+extern void (*drive_ext_iec_changed)(unsigned int dnr);
 
 extern int drive_rom_loaded;
 

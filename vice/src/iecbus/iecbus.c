@@ -439,6 +439,16 @@ static void iecbus_cpu_write_conf3(uint8_t data, CLOCK clock)
         iecbus.drv_bus[8 + dnr] &= iecbus.drv_fast[8 + dnr];
     }
     iec_update_ports();
+    if (iecbus_ext_device) {
+        iecbus_ext_host_changed(clock);     /* simlink: Rechnerleitungen veroeffentlichen */
+    }
+}
+
+static void calculate_callback_index(void);
+
+void iecbus_ext_update_callbacks(void)
+{
+    calculate_callback_index();
 }
 
 static void calculate_callback_index(void)
@@ -457,6 +467,10 @@ static void calculate_callback_index(void)
     /* with the cable the IEEE-488 drives take part as well */
     if (iecbus_ieee_cable) {
         callback_index = ~0u;
+    }
+    /* externes Geraet (simlink): nur der allgemeine Weg rechnet es mit ein */
+    if (iecbus_ext_device) {
+        callback_index = 0xffffffffu;
     }
 
     switch (callback_index) {

@@ -92,6 +92,7 @@ uint8_t parallel_bus_without_ext(void);
 
 /* simlink: externer Teilnehmer am IEEE-Bus (parallel-simlink.c), meldet
    sich als Listener an */
+void parallel_ext_presync(uint8_t who);         /* vor einer Leitungsaenderung (who: PARALLEL_*) */
 void parallel_ext_notify(uint8_t who);          /* Leitungen geaendert (who: PARALLEL_*) */
 void parallel_ext_reset(void);                  /* Reset des Rechners (IFC) */
 #define parallel_bus_vice() parallel_bus_without_ext()  /* Datenleitungen ohne externen Teilnehmer */

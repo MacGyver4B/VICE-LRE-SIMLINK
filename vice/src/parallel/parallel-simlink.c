@@ -180,6 +180,19 @@ static void sl_atexit(void)
     }
 }
 
+/* Vor einer Leitungsaenderung durch den PET (CPU oder Geraeteemulation):
+   den Bus bis jetzt abgleichen, solange der alte Zustand noch gilt. Sonst
+   veroeffentlicht der Abgleich in parallel_ext_notify() den neuen Zustand
+   schon mit den Zeitstempeln der dabei nachgeholten Aenderungen des externen
+   Teilnehmers, also bis zu simlink_step Takte zu frueh. */
+void parallel_ext_presync(uint8_t who)
+{
+    if (stopping || !sl || in_sync || !(who & (PARALLEL_CPU | PARALLEL_EMU))) {
+        return;
+    }
+    parallel_ext_sync(maincpu_clk);
+}
+
 /* Bei jeder Leitungsaenderung durch PET, Laufwerk oder Geraeteemulation */
 void parallel_ext_notify(uint8_t who)
 {
@@ -189,7 +202,8 @@ void parallel_ext_notify(uint8_t who)
         return;
     }
     if (!in_sync && (who & (PARALLEL_CPU | PARALLEL_EMU))) {
-        /* Aenderung durch den PET: Bus vorher bis jetzt abgleichen */
+        /* Aenderung durch den PET: Bus bis jetzt abgleichen (meist schon in
+           parallel_ext_presync() geschehen, dann ohne Wirkung) */
         parallel_ext_sync(maincpu_clk);
         if (!sl) {
             return;
@@ -444,6 +458,10 @@ static void sl_alarm_handler(CLOCK offset, void *data)
 
 #else  /* !HAVE_SIMLINK */
 
+void parallel_ext_presync(uint8_t who)
+{
+}
+
 void parallel_ext_notify(uint8_t who)
 {
 }
@@ -493,13 +511,22 @@ static const resource_int_t resources_int[] = {
     RESOURCE_INT_LIST_END
 };
 
-/* Leitungsaenderungen ueber die Listener von parallel.c */
+/* Leitungsaenderungen ueber die Listener von parallel.c.  Vor einer
+   Aenderung der Datenleitungen wird nur bei PET und CPU abgeglichen. */
+static void sl_line_before(uint8_t who, int line)
+{
+    if (line == PARALLEL_LINE_BUS && who != PARALLEL_EMU && who != PARALLEL_CPU) {
+        return;
+    }
+    parallel_ext_presync(who);
+}
+
 static void sl_line_after(uint8_t who, int line)
 {
     parallel_ext_notify(who);
 }
 
-static const parallel_listener_t sl_listener = { NULL, sl_line_after };
+static const parallel_listener_t sl_listener = { sl_line_before, sl_line_after };
 
 int parallel_simlink_resources_init(void)
 {

@@ -36,6 +36,8 @@ libpet_a_SOURCES = \
 	6809.h \
 	debugcart.c \
 	debugcart.h \
+	screenlog.c \
+	screenlog.h \
 	pet-cmdline-options.c \
 	pet-cmdline-options.h \
 	pet-resources.c \

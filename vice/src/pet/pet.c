@@ -44,6 +44,7 @@
 #include "datasette-sound.h"
 #include "debug.h"
 #include "debugcart.h"
+#include "screenlog.h"
 #include "diskimage.h"
 #include "drive-cmdline-options.h"
 #include "drive-resources.h"
@@ -452,6 +453,7 @@ void machine_resources_shutdown(void)
     userport_resources_shutdown();
     tapeport_resources_shutdown();
     debugcart_resources_shutdown();
+    screenlog_shutdown();
     joyport_resources_shutdown();
 }
 
@@ -582,6 +584,10 @@ int machine_cmdline_options_init(void)
 #endif
     if (debugcart_cmdline_options_init() < 0) {
         init_cmdline_options_fail("debug cart");
+        return -1;
+    }
+    if (screenlog_cmdline_options_init() < 0) {
+        init_cmdline_options_fail("screen log");
         return -1;
     }
 #if defined(USE_MPG123) && defined (HAVE_GLOB_H)
@@ -767,6 +773,8 @@ int machine_specific_init(void)
 #endif
 
     machine_drive_stub();
+
+    screenlog_init();
 
     return 0;
 }

@@ -887,6 +887,7 @@ static void matrixkeys_vsync(void)
 /* This hook is called at the end of every frame.  */
 static void machine_vsync_hook(void)
 {
+    screenlog_frame();
     drive_vsync_hook();
     matrixkeys_vsync();
 

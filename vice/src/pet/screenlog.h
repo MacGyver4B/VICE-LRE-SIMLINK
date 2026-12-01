@@ -6,6 +6,7 @@
 
 int screenlog_cmdline_options_init(void);
 void screenlog_init(void);
+void screenlog_frame(void);
 void screenlog_shutdown(void);
 
 #endif

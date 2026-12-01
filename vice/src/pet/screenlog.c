@@ -1,7 +1,7 @@
 /*
  * screenlog.c - PET screen as text, for tests without a screenshot.
  *
- * -screenlog <file|->   every 50 ms of emulated time the screen is read; if
+ * -screenlog <file|->   every third frame (about 60 ms) the screen is read; if
  *                       the first line (the status line) starts with "#"
  *                       and has changed, it is written with the cycle count: "@<cycles> <text>".
  * -screenlogfull        also write the whole screen whenever it changed.
@@ -34,7 +34,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "alarm.h"
 #include "archdep.h"
 #include "cmdline.h"
 #include "lib.h"
@@ -44,7 +43,6 @@
 #include "petmem.h"
 #include "screenlog.h"
 
-#define SL_INTERVAL 50000       /* cycles, about 50 ms */
 #define SL_ROWS     25
 #define SL_MAXCOLS  80
 
@@ -52,7 +50,8 @@ static char *sl_name = NULL;
 static int sl_full = 0;
 static int sl_exit = 0;
 static FILE *sl_fp = NULL;
-static alarm_t *sl_alarm = NULL;
+static int sl_active = 0;
+static unsigned int sl_frames = 0;
 static char sl_last[SL_ROWS][SL_MAXCOLS + 1];
 static int sl_have_last = 0;
 
@@ -87,6 +86,10 @@ static void sl_read(char screen[SL_ROWS][SL_MAXCOLS + 1])
 {
     int cols = sl_cols();
     int r, c, end;
+
+    /* whole lines zeroed: the screens are compared with memcmp, bytes
+       behind the end of a line must not be stack garbage */
+    memset(screen, 0, SL_ROWS * (SL_MAXCOLS + 1));
 
     for (r = 0; r < SL_ROWS; r++) {
         for (c = 0; c < cols; c++) {
@@ -150,15 +153,13 @@ static void sl_quit(char screen[SL_ROWS][SL_MAXCOLS + 1], const char *why, int c
     archdep_vice_exit(code);
 }
 
-static void sl_check(CLOCK offset, void *data)
+static void sl_check(void)
 {
     static char prev[SL_ROWS][SL_MAXCOLS + 1];
     static int same_line = 0, same_screen = 0;
     static char logged[SL_MAXCOLS + 1];
     static int have_logged = 0;
     char screen[SL_ROWS][SL_MAXCOLS + 1];
-
-    alarm_set(sl_alarm, maincpu_clk - offset + SL_INTERVAL);
 
     /* the status line counts once it starts with "#" (written last) and
        stayed the same for 50 ms */
@@ -206,9 +207,21 @@ void screenlog_init(void)
             return;
         }
     }
-    sl_alarm = alarm_new(maincpu_alarm_context, "ScreenLog", sl_check, NULL);
-    /* the first second is the power-on garbage and the reset */
-    alarm_set(sl_alarm, maincpu_clk + 1000000);
+    sl_active = 1;
+}
+
+/* called once per frame (vsync): the screen is checked every third frame,
+   about 60 ms; the first 50 frames (power-on garbage, reset) are left out.
+   Frames go on when a reset sets the cycle counter back, an alarm would not */
+void screenlog_frame(void)
+{
+    if (!sl_active) {
+        return;
+    }
+    if (++sl_frames < 50 || sl_frames % 3) {
+        return;
+    }
+    sl_check();
 }
 
 void screenlog_shutdown(void)

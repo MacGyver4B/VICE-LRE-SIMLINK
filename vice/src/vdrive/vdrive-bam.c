@@ -217,8 +217,31 @@ static int hd_bam_first_in_block(vdrive_t *vdrive, unsigned int blk,
  * the same track and surface, then the whole track, then the zones 1..n by
  * first fit, then zone 0.  A zone is the range of one BAM block.
  */
+static unsigned int hd_bam_free_count(vdrive_t *vdrive);
+static int hd_bam_alloc_inner(vdrive_t *vdrive, unsigned int *track,
+                              unsigned int *sector, int primary);
+
+/* HD-DOS (HDDBC): with only 1 or 2 free blocks left before the allocation the
+   DOS reports 72 DISK FULL as an early warning, but still allocates; with
+   none left the allocation fails (72 from the caller). */
 static int hd_bam_alloc(vdrive_t *vdrive, unsigned int *track,
                         unsigned int *sector, int primary)
+{
+    unsigned int n = hd_bam_free_count(vdrive);
+    int r;
+
+    if (n == 0) {
+        return -1;
+    }
+    r = hd_bam_alloc_inner(vdrive, track, sector, primary);
+    if (r == 0 && n <= 2) {
+        vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0);
+    }
+    return r;
+}
+
+static int hd_bam_alloc_inner(vdrive_t *vdrive, unsigned int *track,
+                              unsigned int *sector, int primary)
 {
     unsigned int t = primary ? 0 : *track;
     unsigned int s = primary ? 0 : *sector;

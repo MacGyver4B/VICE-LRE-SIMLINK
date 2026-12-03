@@ -720,14 +720,6 @@ int vdrive_iec_open(vdrive_t *vdrive, const uint8_t *name, unsigned int length,
             status = SERIAL_ERROR;
             goto out;
         }
-        /* HD-DOS relative files (super side sector with sector, track
-           links) are not supported yet */
-        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
-            log_warning(vdrive_iec_log, "REL files on HD-DOS images are not supported yet.");
-            vdrive_command_set_error(vdrive, CBMDOS_IPE_BAD_TYPE, 0, 0);
-            status = SERIAL_ERROR;
-            goto out;
-        }
         /* At this point the record lengths are the same (or will be), so set
             them equal. */
         if (slot) {

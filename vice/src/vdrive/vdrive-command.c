@@ -889,13 +889,6 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
     int i, k, m, x;
     bufferinfo_t *p = &(vdrive->buffers[15]);
 
-    /* the copy code builds its own chains and side sectors; not yet
-       adapted to HD-DOS */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
-        log_warning(vdrive_command_log, "COPY on HD-DOS images is not supported yet.");
-        return vdrive_command_set_error(vdrive, CBMDOS_IPE_INVAL, 0, 0);
-    }
-
     /* backup current partition information */
     int origpart = vdrive->current_part;
 
@@ -1019,7 +1012,9 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
             if (newlength && newlength != slot[SLOT_RECORD_LENGTH]) {
                 goto out;
             }
-            t[i] = slot[SLOT_FIRST_TRACK];
+            /* blocks are handled through the REL block layer, which
+               converts HD-DOS links (track 0 holds data there) */
+            t[i] = vdrive_rel_track_in(vdrive, slot[SLOT_FIRST_TRACK]);
             s[i] = slot[SLOT_FIRST_SECTOR];
             es += (slot[SLOT_NR_BLOCKS] | (slot[SLOT_NR_BLOCKS + 1] << 8 ));
         } else {
@@ -1103,7 +1098,7 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                 rn = 0;
                 vdrive_command_switch(vdrive, src[i].drive);
                 while (rt && rn < (COPYBUFFER << 8)) {
-                    rc = vdrive_read_sector(vdrive, &(rb[rn]), rt, rs);
+                    rc = vdrive_rel_block_read(vdrive, &(rb[rn]), rt, rs, REL_DATA);
                     if (rc > 0) {
                         status = rc;
                         goto out;
@@ -1124,7 +1119,7 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                             /* allocate next sector */
                             nt = wt;
                             ns = ws;
-                            rc = vdrive_bam_alloc_next_free_sector(vdrive, &nt, &ns);
+                            rc = vdrive_rel_block_alloc(vdrive, &nt, &ns, 0);
                             if (rc < 0) {
                                 goto out;
                             }
@@ -1132,8 +1127,8 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                             wb[0] = nt;
                             wb[1] = ns;
                             /* write data */
-                            if (vdrive_write_sector(vdrive, wb, wt, ws ) < 0 ) {
-                                vdrive_bam_free_sector(vdrive, wt, ws);
+                            if (vdrive_rel_block_write(vdrive, wb, wt, ws, REL_DATA) < 0 ) {
+                                vdrive_rel_block_free(vdrive, wt, ws);
                                 status = CBMDOS_IPE_WRITE_ERROR_VER;
                                 goto out;
                             }
@@ -1147,16 +1142,29 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                             if (newlength) {
                                 /* are we at the end of the current side sector? */
                                 if (p->side_sector[(ssn << 8) | 0x01] == 0xff) {
-                                    /* yes, are we at then end of the current
+                                    /* allocate a new side sector */
+                                    sst = wt;
+                                    sss = ws;
+                                    rc = vdrive_rel_block_alloc(vdrive, &sst, &sss, 0);
+                                    if (rc < 0) {
+                                        goto out;
+                                    }
+                                    es++;
+                                    /* link it from the current one; the side
+                                       sector chain continues across groups
+                                       (validate follows it) */
+                                    p->side_sector[(ssn << 8) | 0x00] = sst;
+                                    p->side_sector[(ssn << 8) | 0x01] = sss;
+                                    /* are we at then end of the current
                                         side sector group? */
                                     if (ssn == 5) {
                                         /* write out side sectors and purge out all old data */
                                         for (x = 0; x < SIDE_SECTORS_MAX; x++) {
                                             if (p->side_sector_track[x]) {
-                                                if ( vdrive_write_sector(vdrive,
+                                                if ( vdrive_rel_block_write(vdrive,
                                                     &(p->side_sector[(x << 8)]),
                                                     p->side_sector_track[x],
-                                                    p->side_sector_sector[x] ) < 0 ) {
+                                                    p->side_sector_sector[x], REL_SS ) < 0 ) {
                                                     goto out;
                                                 }
                                             }
@@ -1166,19 +1174,7 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                                         }
                                         ssn = -1;
                                     }
-                                    /* allocate a new side sector */
-                                    sst = wt;
-                                    sss = ws;
-                                    rc = vdrive_bam_alloc_next_free_sector(vdrive, &sst, &sss);
-                                    if (rc < 0) {
-                                        goto out;
-                                    }
-                                    es++;
-                                    if (ssn >= 0) {
-                                        /* setup link to new sector in current one */
-                                        p->side_sector[(ssn << 8) | 0x00] = sst;
-                                        p->side_sector[(ssn << 8) | 0x01] = sss;
-                                    } else if (super) {
+                                    if (ssn < 0 && super) {
                                         /* update super side sector with first side sector link */
                                         super += 2;
                                         p->super_side_sector[super + 2] = sst;
@@ -1207,12 +1203,12 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                         wp++;
                         /* allocate first block only if new data is to be written */
                         if (wt == 0) {
-                            rc = vdrive_bam_alloc_first_free_sector(vdrive, &wt, &ws);
+                            rc = vdrive_rel_block_alloc(vdrive, &wt, &ws, 1);
                             if (rc < 0) {
                                 goto out;
                             }
                             /* setup first sector in dir entry */
-                            dir.buffer[dir.slot * 32 + SLOT_FIRST_TRACK] = wt;
+                            dir.buffer[dir.slot * 32 + SLOT_FIRST_TRACK] = vdrive_rel_track_out(vdrive, wt);
                             dir.buffer[dir.slot * 32 + SLOT_FIRST_SECTOR] = ws;
                             wb[0] = 0;
                             es++;
@@ -1222,7 +1218,7 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                                 /* allocate a new side sector */
                                 sst = wt;
                                 sss = ws;
-                                rc = vdrive_bam_alloc_next_free_sector(vdrive, &sst, &sss);
+                                rc = vdrive_rel_block_alloc(vdrive, &sst, &sss, 0);
                                 if (rc < 0) {
                                     goto out;
                                 }
@@ -1240,14 +1236,14 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                                 p->side_sector[(ssn << 8) | 0x11] = ws;
                                 p->side_sector[(ssn << 8) | 0x01] += 2;
                                 /* update dir entry */
-                                dir.buffer[dir.slot * 32 + SLOT_SIDE_TRACK] = sst;
+                                dir.buffer[dir.slot * 32 + SLOT_SIDE_TRACK] = vdrive_rel_track_out(vdrive, sst);
                                 dir.buffer[dir.slot * 32 + SLOT_SIDE_SECTOR] = sss;
 
                                 if (super) {
                                     /* allocate a new side sector */
                                     ssst = sst;
                                     ssss = sss;
-                                    rc = vdrive_bam_alloc_next_free_sector(vdrive, &ssst, &ssss);
+                                    rc = vdrive_rel_block_alloc(vdrive, &ssst, &ssss, 0);
                                     if (rc < 0) {
                                         goto out;
                                     }
@@ -1260,7 +1256,7 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                                     p->super_side_sector[3] = sst;
                                     p->super_side_sector[4] = sss;
                                     /* update dir entry */
-                                    dir.buffer[dir.slot * 32 + SLOT_SIDE_TRACK] = ssst;
+                                    dir.buffer[dir.slot * 32 + SLOT_SIDE_TRACK] = vdrive_rel_track_out(vdrive, ssst);
                                     dir.buffer[dir.slot * 32 + SLOT_SIDE_SECTOR] = ssss;
                                 }
                             }
@@ -1273,8 +1269,8 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
         /* flush the last block */
         vdrive_command_switch(vdrive, dest.drive);
         if (wt) {
-            if (vdrive_write_sector(vdrive, wb, wt, ws ) < 0 ) {
-                vdrive_bam_free_sector(vdrive, wt, ws);
+            if (vdrive_rel_block_write(vdrive, wb, wt, ws, REL_DATA) < 0 ) {
+                vdrive_rel_block_free(vdrive, wt, ws);
                 status = CBMDOS_IPE_WRITE_ERROR_VER;
                 goto out;
             }
@@ -1282,15 +1278,15 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
         /* flush super and remaining side sector group */
         if (newlength) {
             if (p->super_side_sector_track) {
-                if (vdrive_write_sector(vdrive, p->super_side_sector,
-                    p->super_side_sector_track, p->super_side_sector_sector) < 0) {
+                if (vdrive_rel_block_write(vdrive, p->super_side_sector,
+                    p->super_side_sector_track, p->super_side_sector_sector, REL_SSS) < 0) {
                     goto out;
                 }
             }
             for (x = 0; x < SIDE_SECTORS_MAX; x++) {
                 if (p->side_sector_track[x]) {
-                    if ( vdrive_write_sector(vdrive, &(p->side_sector[(x << 8)]),
-                        p->side_sector_track[x], p->side_sector_sector[x] ) < 0 ) {
+                    if ( vdrive_rel_block_write(vdrive, &(p->side_sector[(x << 8)]),
+                        p->side_sector_track[x], p->side_sector_sector[x], REL_SS ) < 0 ) {
                         goto out;
                     }
                 }

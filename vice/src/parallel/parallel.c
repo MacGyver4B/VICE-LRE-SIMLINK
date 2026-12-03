@@ -50,6 +50,7 @@
 #include "serial/iec-ieee488-shared.h"
 #include "iecbus.h"
 #include "ieee.h"
+#include "drive/ieee/hd806x.h"
 #include "log.h"
 #include "maincpu.h"
 #include "parallel-trap.h"
@@ -503,6 +504,7 @@ void parallel_set_eoi(uint8_t mask)
 
     PARALLEL_LINE_DEBUG_SET(eoi, EOI)
     parallel_ext_notify(mask);
+    hd806x_bus_changed();
 }
 
 void parallel_clr_eoi(uint8_t mask)
@@ -515,6 +517,7 @@ void parallel_clr_eoi(uint8_t mask)
 
     PARALLEL_LINE_DEBUG_CLR(eoi, EOI)
     parallel_ext_notify((uint8_t)~mask);
+    hd806x_bus_changed();
 }
 
 static void parallel_atn_signal(int st)
@@ -615,6 +618,7 @@ void parallel_set_dav(uint8_t mask)
     if (parallel_emu && !old) {
         DoTrans(DAV_true);
     }
+    hd806x_bus_changed();
 }
 
 void parallel_clr_dav(uint8_t mask)
@@ -631,6 +635,7 @@ void parallel_clr_dav(uint8_t mask)
     if (parallel_emu && old && !parallel_dav) {
         DoTrans(DAV_false);
     }
+    hd806x_bus_changed();
 }
 
 void parallel_set_nrfd(uint8_t mask)
@@ -647,6 +652,7 @@ void parallel_set_nrfd(uint8_t mask)
     if (parallel_emu && !old) {
         DoTrans(NRFD_true);
     }
+    hd806x_bus_changed();
 }
 
 void parallel_clr_nrfd(uint8_t mask)
@@ -663,6 +669,7 @@ void parallel_clr_nrfd(uint8_t mask)
     if (parallel_emu && old && !parallel_nrfd) {
         DoTrans(NRFD_false);
     }
+    hd806x_bus_changed();
 }
 
 void parallel_set_ndac(uint8_t mask)
@@ -679,6 +686,7 @@ void parallel_set_ndac(uint8_t mask)
     if (parallel_emu && !old) {
         DoTrans(NDAC_true);
     }
+    hd806x_bus_changed();
 }
 
 void parallel_clr_ndac(uint8_t mask)
@@ -695,6 +703,7 @@ void parallel_clr_ndac(uint8_t mask)
     if (parallel_emu && old && !parallel_ndac) {
         DoTrans(NDAC_false);
     }
+    hd806x_bus_changed();
 }
 
 /**************************************************************************

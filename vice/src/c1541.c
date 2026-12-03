@@ -869,6 +869,10 @@ static const char *image_format_name(unsigned int type)
             return "8250";
         case VDRIVE_IMAGE_FORMAT_2040:
             return "2040";
+        case VDRIVE_IMAGE_FORMAT_8280:
+            return "8280";
+        case VDRIVE_IMAGE_FORMAT_HD:
+            return "HD-DOS";
         case VDRIVE_IMAGE_FORMAT_NP:
             return "Native Partition";
         default:
@@ -3280,6 +3284,14 @@ static int format_cmd(int nargs, char **args)
                 disk_type = DISK_IMAGE_TYPE_D4M;
             } else if (strcmp(args[2], "d90") == 0) {
                 disk_type = DISK_IMAGE_TYPE_D90;
+            } else if (strcmp(args[2], "d8280") == 0) {
+                disk_type = DISK_IMAGE_TYPE_D8280;
+            } else if (strcmp(args[2], "d61") == 0) {
+                disk_type = DISK_IMAGE_TYPE_D61;
+            } else if (strcmp(args[2], "d62") == 0) {
+                disk_type = DISK_IMAGE_TYPE_D62;
+            } else if (strcmp(args[2], "d68") == 0) {
+                disk_type = DISK_IMAGE_TYPE_D68;
             } else {
                 return FD_BADVAL;
             }

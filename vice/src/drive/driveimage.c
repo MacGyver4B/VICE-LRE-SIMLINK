@@ -67,6 +67,13 @@ int drive_image_type_to_drive_type(unsigned int type)
             return DRIVE_TYPE_8250;
         case DISK_IMAGE_TYPE_D90:
             return DRIVE_TYPE_9000;
+        case DISK_IMAGE_TYPE_D8280:
+            return DRIVE_TYPE_8280;
+        case DISK_IMAGE_TYPE_D61:
+        case DISK_IMAGE_TYPE_D62:
+            return DRIVE_TYPE_8062;
+        case DISK_IMAGE_TYPE_D68:
+            return DRIVE_TYPE_8070;
         case DISK_IMAGE_TYPE_DHD:
             return DRIVE_TYPE_CMDHD;
     }
@@ -143,6 +150,22 @@ int drive_check_image_format(unsigned int format, unsigned int dnr)
             break;
         case DISK_IMAGE_TYPE_D90:
             if (unit->type != DRIVE_TYPE_9000) {
+                return -1;
+            }
+            break;
+        case DISK_IMAGE_TYPE_D8280:
+            if (unit->type != DRIVE_TYPE_8280) {
+                return -1;
+            }
+            break;
+        case DISK_IMAGE_TYPE_D61:
+        case DISK_IMAGE_TYPE_D62:
+            if (unit->type != DRIVE_TYPE_8062 && unit->type != DRIVE_TYPE_8070) {
+                return -1;
+            }
+            break;
+        case DISK_IMAGE_TYPE_D68:
+            if (unit->type != DRIVE_TYPE_8070) {
                 return -1;
             }
             break;

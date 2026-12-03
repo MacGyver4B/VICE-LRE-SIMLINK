@@ -126,7 +126,12 @@ image_contents_t *diskcontents_block_read(vdrive_t *vdrive, int part)
            IMAGE_CONTENTS_NAME_LEN);
     contents->name[IMAGE_CONTENTS_NAME_LEN] = 0;
 
-    memcpy(contents->id, vdrive->bam + vdrive->bam_id, IMAGE_CONTENTS_ID_LEN);
+    {
+        uint8_t hid[5];
+
+        vdrive_get_header_id(vdrive, vdrive->bam, hid);
+        memcpy(contents->id, hid, IMAGE_CONTENTS_ID_LEN);
+    }
     contents->id[IMAGE_CONTENTS_ID_LEN] = 0;
 
     contents->blocks_free = (int)vdrive_bam_free_block_count(vdrive);
@@ -189,12 +194,9 @@ image_contents_t *diskcontents_block_read(vdrive_t *vdrive, int part)
             }
         }
 
-        if (buffer[0] == 0) {
+        if (!vdrive_link_get(vdrive, buffer, &curr_track, &curr_sector)) {
             break;
         }
-
-        curr_track = (int)buffer[0];
-        curr_sector = (int)buffer[1];
     }
 
     circular_check_free();

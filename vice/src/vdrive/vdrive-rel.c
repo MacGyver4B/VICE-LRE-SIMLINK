@@ -1494,7 +1494,11 @@ int vdrive_rel_read(vdrive_t *vdrive, uint8_t *data, unsigned int secondary)
     /* Check if we are past the end of the REL file. */
     if (p->record >= p->record_max) {
         *data = 0x0d;
-        vdrive_command_set_error(vdrive, CBMDOS_IPE_NO_RECORD, 0, 0);
+        /* HD-DOS reports 50 only on the P command, not on the read
+           (checked with the 8062 DOS 901488) */
+        if (!rel_hd(vdrive)) {
+            vdrive_command_set_error(vdrive, CBMDOS_IPE_NO_RECORD, 0, 0);
+        }
         goto out;
     }
 
@@ -1666,6 +1670,11 @@ int vdrive_rel_write(vdrive_t *vdrive, uint8_t data, unsigned int secondary)
         if (vdrive_rel_grow(vdrive, secondary, p->record) < 0) {
             /* Couldn't grow it, error generated in function. */
             goto out;
+        }
+        /* HD-DOS clears the 50 of the P command once the file has grown
+           (checked with the 8062 DOS 901488) */
+        if (rel_hd(vdrive) && vdrive->last_code == CBMDOS_IPE_NO_RECORD) {
+            vdrive_command_set_error(vdrive, CBMDOS_IPE_OK, 0, 0);
         }
     }
 

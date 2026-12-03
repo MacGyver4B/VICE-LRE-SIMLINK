@@ -80,6 +80,7 @@ static int vdrive_dir_get_interleave(unsigned int type)
         case VDRIVE_IMAGE_FORMAT_8050:
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
             return 3;
         case VDRIVE_IMAGE_FORMAT_1581:
         case VDRIVE_IMAGE_FORMAT_NP:
@@ -336,12 +337,13 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
      */
     if (dir->find_length < 0) {
         int i, h, h2;
-        unsigned int sector, max_sector, max_sector_all;
+        unsigned int sector, max_sector, max_sector_all, stride;
 
         max_sector = vdrive_get_max_sectors_per_head(vdrive, dir->track);
         max_sector_all = vdrive_get_max_sectors(vdrive, dir->track);
-        h = (dir->sector / max_sector) * max_sector;
-        sector = dir->sector % max_sector;
+        stride = vdrive_get_sector_stride(vdrive, dir->track);
+        h = (dir->sector / stride) * stride;
+        sector = dir->sector % stride;
         sector += vdrive_dir_get_interleave(vdrive->image_format);
         if (sector >= max_sector) {
             sector -= max_sector;
@@ -350,7 +352,7 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
             }
         }
         /* go through all groups, 1 round for most CBM drives */
-        for (h2 = 0; h2 < max_sector_all; h2 += max_sector) {
+        for (h2 = 0; h2 < max_sector_all; h2 += stride) {
             for (i = 0; i < max_sector; i++) {
                 dirbuf = find_next_directory_sector(dir, dir->track, sector + h);
                 if (dirbuf != NULL) {
@@ -363,14 +365,15 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
             }
             /* for D9090/60 only move on to next track if we scanned all
                 the sector groups */
-            h += max_sector;
+            h += stride;
             if (h >= max_sector_all) {
                 h = 0;
             }
         }
         /* D9090/60 and NP can go beyond the directory track and use any space */
         if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_NP ||
-            vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+            vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000 ||
+            vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
             /* restore inputs */
             t = dir->track;
             sector = dir->sector;
@@ -392,8 +395,9 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
     return NULL;
 
 newnpsec:
-    /* D9090/60 don't support subdirs */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+    /* D9090/60 and 8280 don't support subdirs */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
+        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
         return dirbuf;
     }
 

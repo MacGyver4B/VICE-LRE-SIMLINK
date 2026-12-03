@@ -51,6 +51,7 @@
 #define VDRIVE_IMAGE_FORMAT_NP   6
 #define VDRIVE_IMAGE_FORMAT_SYS  7
 #define VDRIVE_IMAGE_FORMAT_9000 8
+#define VDRIVE_IMAGE_FORMAT_8280 9 /* Dual Disk Drive, 8" IBM 2D, DOS 3.0 */
 #define VDRIVE_IMAGE_FORMAT_NONE 10
 
 #define BUFFER_NOT_IN_USE      0
@@ -239,6 +240,9 @@ void vdrive_close_all_channels(vdrive_t *vdrive);
 void vdrive_close_all_channels_partition(vdrive_t *vdrive, int part);
 int vdrive_get_max_sectors(vdrive_t *vdrive, unsigned int track);
 int vdrive_get_max_sectors_per_head(vdrive_t *vdrive, unsigned int track);
+int vdrive_get_sector_stride(vdrive_t *vdrive, unsigned int track);
+int vdrive_sector_valid(vdrive_t *vdrive, unsigned int track, unsigned int sector);
+int vdrive_8280_formatted(vdrive_t *vdrive, uint8_t *param);
 void vdrive_get_last_read(vdrive_t *vdrive, unsigned int *track, unsigned int *sector, uint8_t **buffer, int num);
 void vdrive_set_last_read(vdrive_t *vdrive, unsigned int track, unsigned int sector, uint8_t *buffer);
 int vdrive_get_last_read_ptr(void);

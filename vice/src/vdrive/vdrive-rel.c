@@ -44,6 +44,7 @@
 #include "vdrive-dir.h"
 #include "vdrive-iec.h"
 #include "vdrive-rel.h"
+#include "diskconstants.h"
 #include "vdrive.h"
 
 #define DIRTY_SECTOR   1
@@ -75,6 +76,7 @@ static unsigned int vdrive_rel_has_super(vdrive_t *vdrive)
         case VDRIVE_IMAGE_FORMAT_1581:
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
         case VDRIVE_IMAGE_FORMAT_NP:
             /* has super side sector */
             super = 1;
@@ -123,6 +125,14 @@ static unsigned int vdrive_rel_blocks_max(vdrive_t *vdrive)
             /* work this out, skip track 0 */
             maximum = vdrive->image->sectors * vdrive->image->tracks
                 - (vdrive->bam_size>>8) - 1 - 1;
+            maximum = (maximum * 720) / 726;
+            break;
+        case VDRIVE_IMAGE_FORMAT_8280:
+            /* not verified on a real drive: tracks 1-76, both sides, minus
+               BAM blocks, header and first directory block, minus the side
+               sectors as for the D9090/60 */
+            maximum = NUM_TRACKS_8280 * NUM_SIDES_8280 * NUM_SECTORS_8280
+                - 4 - 1 - 1;
             maximum = (maximum * 720) / 726;
             break;
         case VDRIVE_IMAGE_FORMAT_NP:

@@ -251,6 +251,16 @@ int vdrive_command_execute(vdrive_t *vdrive, const uint8_t *buf,
         goto out;
     }
 
+    /* 8280: on an unformatted disk only format (N), block access (B, U)
+       and memory commands work; everything else is 74 DRIVE NOT READY */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+        && cmd.command[0] != 'N' && cmd.command[0] != 'B'
+        && cmd.command[0] != 'U' && cmd.command[0] != 'M'
+        && !vdrive_8280_formatted(vdrive, NULL)) {
+        status = CBMDOS_IPE_NOT_READY;
+        goto out;
+    }
+
 /* check for unabbreviated commands */
 
     switch (cmd.command[0]) {
@@ -2989,7 +2999,8 @@ int vdrive_command_validate(vdrive_t *vdrive)
     }
 
     /* First, map out the header (BAM) and the directory, themselves. */
-    if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_9000) {
+    if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_9000
+        && vdrive->image_format != VDRIVE_IMAGE_FORMAT_8280) {
         status = vdrive_command_allocate_chain(vdrive, vdrive->Bam_Track,
                                                vdrive->Bam_Sector, NULL);
         if (status != CBMDOS_IPE_OK) {
@@ -3034,6 +3045,15 @@ int vdrive_command_validate(vdrive_t *vdrive)
             /* Map the config sector and bad blocks sector */
             vdrive_bam_allocate_sector(vdrive, 0, 0);
             vdrive_bam_allocate_sector(vdrive, 0, 1);
+            break;
+        case VDRIVE_IMAGE_FORMAT_8280:
+            /* the BAM chain ends with 255/255 as on the D9090/60 */
+            vdrive_bam_allocate_chain_255(vdrive, vdrive->Bam_Track, vdrive->Bam_Sector);
+            /* header, which links into the directory */
+            vdrive_bam_allocate_chain(vdrive, vdrive->Header_Track, vdrive->Header_Sector);
+            /* parameter block and bad sector list on track 0 */
+            vdrive_bam_allocate_sector(vdrive, PARAM_TRACK_8280, PARAM_SECTOR_8280);
+            vdrive_bam_allocate_sector(vdrive, PARAM_TRACK_8280, BSL_SECTOR_8280);
             break;
     }
 
@@ -3438,6 +3458,11 @@ static int vdrive_command_format_worker(struct vdrive_s *vdrive, uint8_t *disk_n
         for (t = vdrive->Part_Start; t <= vdrive->Part_End; t++) {
             max_sector = vdrive_get_max_sectors(vdrive, t);
             for (s = 0; s < (unsigned int)max_sector; s++) {
+                /* the 8280 sector byte has gaps (sector 0, 27-31) */
+                if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+                    && !vdrive_sector_valid(vdrive, t, s)) {
+                    continue;
+                }
                 if (vdrive_write_sector(vdrive, tmp, t, s) < 0) {
                     status = CBMDOS_IPE_WRITE_ERROR_VER;
                     goto out;

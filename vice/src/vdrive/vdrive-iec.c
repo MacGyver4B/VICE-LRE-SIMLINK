@@ -614,6 +614,16 @@ int vdrive_iec_open(vdrive_t *vdrive, const uint8_t *name, unsigned int length,
     }
     p->partition = vdrive_realpart(vdrive, cmd_parse->drive);
 
+    /* 8280: files and directory need a formatted disk (parameter block on
+       track 0, sector 1); direct access buffers ('#') still work */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+        && !(cmd_parse->command && cmd_parse->command[0] == '#')
+        && !vdrive_8280_formatted(vdrive, NULL)) {
+        vdrive_command_set_error(vdrive, CBMDOS_IPE_NOT_READY, 0, 0);
+        status = SERIAL_ERROR;
+        goto out;
+    }
+
     /*
      * Internal buffer ?
      */

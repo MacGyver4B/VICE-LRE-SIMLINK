@@ -52,7 +52,8 @@ int fsimage_check_sector(const disk_image_t *image, unsigned int track,
 {
     unsigned int sectors = 0, i;
 
-    if (image->type != DISK_IMAGE_TYPE_D90 && track < 1) {
+    if (image->type != DISK_IMAGE_TYPE_D90
+        && image->type != DISK_IMAGE_TYPE_D8280 && track < 1) {
         return FSIMAGE_BAD_TRKNUM;
     }
 
@@ -205,6 +206,20 @@ int fsimage_check_sector(const disk_image_t *image, unsigned int track,
               sectors = (sectors << 5) + (sector & 31);
             we use a more optimized function here */
             sectors = track * (image->sectors & (~31)) + sector;
+            break;
+        case DISK_IMAGE_TYPE_D8280:
+            /* the sector byte holds the side in bits 5-7 and the sector
+               (1-26) in bits 0-4; the image is stored cylinder by cylinder:
+               track, side, sector */
+            if (track > NUM_TRACKS_8280) {
+                return FSIMAGE_BAD_TRKNUM;
+            }
+            if ((sector >> 5) >= NUM_SIDES_8280 || (sector & 31) < 1
+                || (sector & 31) > NUM_SECTORS_8280) {
+                return FSIMAGE_BAD_SECNUM;
+            }
+            sectors = (track * NUM_SIDES_8280 + (sector >> 5)) * NUM_SECTORS_8280
+                      + (sector & 31) - 1;
             break;
         default:
             return -1;

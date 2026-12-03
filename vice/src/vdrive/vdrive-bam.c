@@ -84,7 +84,8 @@ static int vdrive_bam_read_bam_block(vdrive_t *vdrive, unsigned int block)
         return CBMDOS_IPE_OK;
     }
 
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
+        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
         /* for 9000s we have to read in the bam up to the point desired as
             we don't know its location; we have to follow the t/s links.
             we know the first 2 though. */
@@ -119,6 +120,7 @@ static int vdrive_bam_read_bam_block(vdrive_t *vdrive, unsigned int block)
         case VDRIVE_IMAGE_FORMAT_8050:
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
         case VDRIVE_IMAGE_FORMAT_NP:
             if (vdrive->bam_tracks[block] >= 0 ) {
                 err = vdrive_read_sector(vdrive, vdrive->bam + (block << 8),
@@ -170,6 +172,7 @@ static int vdrive_calculate_disk_half(vdrive_t *vdrive)
         case VDRIVE_IMAGE_FORMAT_NP:
             return vdrive->num_tracks - 1;
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
             return vdrive->num_tracks - 1;
         default:
             log_error(LOG_DEFAULT,
@@ -207,6 +210,7 @@ static int vdrive_bam_get_interleave(vdrive_t *vdrive)
         case VDRIVE_IMAGE_FORMAT_NP:
             return 1;
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
             return 10;
         default:
             log_error(LOG_DEFAULT, "Unknown disk type %u.  Using interleave 10.",
@@ -225,15 +229,16 @@ returns -1 if nothing found.
 static int vdrive_bam_alloc_worker(vdrive_t *vdrive,
                                    unsigned int track, unsigned int *sector)
 {
-    unsigned int max_sector, max_sector_all, s, h, s2, h2;
+    unsigned int max_sector, max_sector_all, stride, s, h, s2, h2;
 
     max_sector = vdrive_get_max_sectors_per_head(vdrive, track);
     max_sector_all = vdrive_get_max_sectors(vdrive, track);
+    stride = vdrive_get_sector_stride(vdrive, track);
     /* start at supplied sector - but it is usually always 0 */
-    s = *sector % max_sector;
-    h = (*sector / max_sector) * max_sector;
+    s = (*sector % stride) % max_sector;
+    h = (*sector / stride) * stride;
     /* go through all groups, 1 round for most CBM drives */
-    for (h2 = 0; h2 < max_sector_all; h2 += max_sector) {
+    for (h2 = 0; h2 < max_sector_all; h2 += stride) {
         /* scan sectors in group */
         for (s2 = 0; s2 < max_sector; s2++) {
             if (vdrive_bam_allocate_sector(vdrive, track, s + h)) {
@@ -247,7 +252,7 @@ static int vdrive_bam_alloc_worker(vdrive_t *vdrive,
         }
         /* for D9090/60 only move on to next track if we scanned all
             the sector groups */
-        h += max_sector;
+        h += stride;
         if (h >= max_sector_all) {
             h = 0;
         }
@@ -274,7 +279,22 @@ int vdrive_bam_alloc_first_free_sector(vdrive_t *vdrive,
        see $fb81 in ROM */
     /* this obviously means the behavior selecting the first sector of the
        drive depends on what it did in the past since reset */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+        /* 8280 ($FB65): directory track +-1 alternately, starting at
+           sector 1; if that track is full, continue with the normal search */
+        vdrive->d90toggle ^= 1;
+        *track = vdrive->Dir_Track + (vdrive->d90toggle ? 1 : -1);
+        *sector = 1;
+        if (!vdrive_bam_alloc_worker(vdrive, *track, sector)) {
+            return 0;
+        }
+        if (!vdrive_bam_alloc_next_free_sector(vdrive, track, sector)) {
+            return 0;
+        }
+        *track = origt;
+        *sector = origs;
+        return -1;
+    } else if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
         vdrive->d90toggle ^= 1;
         *track = vdrive->Dir_Track;
         *sector = 0;
@@ -353,20 +373,22 @@ static int vdrive_bam_alloc_add_interleave(vdrive_t *vdrive,
 {
     unsigned int max_sector;
     unsigned int max_sector_all;
+    unsigned int stride;
     unsigned int s;
     unsigned int h;
 
     /* Calculate the next sector for the current interleave */
     max_sector = vdrive_get_max_sectors_per_head(vdrive, track);
     max_sector_all = vdrive_get_max_sectors(vdrive, track);
+    stride = vdrive_get_sector_stride(vdrive, track);
     /* the starting sector may be out of bounds on the new track, so
        adjust head accordingly and follow through */
     if (sector >= max_sector_all) {
         s = sector;
         h = 0;
     } else {
-        s = sector % max_sector;
-        h = (sector / max_sector) * max_sector;
+        s = sector % stride;
+        h = (sector / stride) * stride;
     }
     /* add the interleave and adjust if we go over */
     s = s + interleave;
@@ -427,11 +449,11 @@ static int vdrive_bam_alloc_next_free_sector_reset(vdrive_t *vdrive,
                                                    unsigned int sector,
                                                    unsigned int interleave)
 {
-    unsigned int max_sector, s, h;
+    unsigned int stride, s, h;
 
     s = vdrive_bam_alloc_add_interleave(vdrive, track, sector, interleave);
-    max_sector = vdrive_get_max_sectors_per_head(vdrive, track);
-    h = (s / max_sector) * max_sector;
+    stride = vdrive_get_sector_stride(vdrive, track);
+    h = (s / stride) * stride;
     return h;
 }
 
@@ -452,8 +474,9 @@ int vdrive_bam_alloc_next_free_sector_interleave(vdrive_t *vdrive,
 
     /* Check if we are dealing with the directory track */
     if (*track == vdrive->Dir_Track) {
-        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
-            /* allowed on D9090/60 */
+        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
+            || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+            /* allowed on D9090/60 and 8280 */
         } else if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_NP) {
             /* Adjust sector on DNP if < 63 on track 1 */
             if (*sector < 63) {
@@ -541,7 +564,8 @@ int vdrive_bam_alloc_next_free_sector_interleave(vdrive_t *vdrive,
 
     /* For D9090/60, when all the other space is full, we can use the
        directory track */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
+        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
         /* start at sector 10 (interleave), as head gets set back to 0 */
         *sector = 10;
         *track = vdrive->Dir_Track;
@@ -708,7 +732,8 @@ static uint8_t *vdrive_bam_get_track_entry(vdrive_t *vdrive, unsigned int track,
     uint8_t *bam = vdrive->bam;
 
     /* D9090/60 has track 0, and it has a BAM entry */
-    if (track == 0 && vdrive->image_format != VDRIVE_IMAGE_FORMAT_9000) {
+    if (track == 0 && vdrive->image_format != VDRIVE_IMAGE_FORMAT_9000
+        && vdrive->image_format != VDRIVE_IMAGE_FORMAT_8280) {
         log_error(LOG_DEFAULT, "invalid track number: 0");
         return NULL;
     }
@@ -753,15 +778,21 @@ static uint8_t *vdrive_bam_get_track_entry(vdrive_t *vdrive, unsigned int track,
             bamp = &bam[0x100 + BAM_BIT_MAP_NP + 32 * (track - 1) - 1];
             break;
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
+            /* 8280: same layout, one entry (count + 4 bytes) per side */
             {
                 int i;
+                /* bitmap starts at byte 16 on the D9090/60, at byte 6 on
+                   the 8280 */
+                unsigned int map = (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280)
+                                   ? BAM_BIT_MAP_8280 : BAM_BIT_MAP_9000;
                 sector = sector >> 5;
                 for (i = 1; i < (vdrive->bam_size >> 8); i++) {
                     if (vdrive_bam_read_bam_block(vdrive, i)) {
                         break;
                     }
                     if (track >= bam[(i * 0x100) + 4] && track < bam[(i * 0x100) + 5]) {
-                        bamp = &bam[(i * 0x100) + BAM_BIT_MAP_9000 + 5
+                        bamp = &bam[(i * 0x100) + map + 5
                             * ((track - bam[(i * 0x100) + 4])
                             * (vdrive->image->sectors >> 5) + sector)];
                         break;
@@ -789,6 +820,7 @@ static void vdrive_bam_sector_free(vdrive_t *vdrive, uint8_t *bamp,
         case VDRIVE_IMAGE_FORMAT_8050:
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
             /* make sure bam data is loaded */
             vdrive_bam_read_bam_block(vdrive, p);
             /* update */
@@ -838,9 +870,15 @@ int vdrive_bam_allocate_sector(vdrive_t *vdrive,
         sector ^= 7;
     }
 
+    /* 8280: sector 0 and 27-31 of each side do not exist */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+        && !vdrive_sector_valid(vdrive, track, sector)) {
+        return 0;
+    }
     bamp = vdrive_bam_get_track_entry(vdrive, track, sector);
-    /* D9090/60 groups 32 sectors per bam group */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+    /* D9090/60 and 8280 group 32 sectors per bam group */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
+        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
         sector &= 31;
     }
     if (bamp && vdrive_bam_isset(vdrive, bamp, sector)) {
@@ -867,9 +905,15 @@ int vdrive_bam_free_sector(vdrive_t *vdrive, unsigned int track,
         sector ^= 7;
     }
 
+    /* 8280: sector 0 and 27-31 of each side do not exist */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+        && !vdrive_sector_valid(vdrive, track, sector)) {
+        return 0;
+    }
     bamp = vdrive_bam_get_track_entry(vdrive, track, sector);
-    /* D9090/60 groups 32 sectors per bam group */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+    /* D9090/60 and 8280 group 32 sectors per bam group */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
+        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
         sector &= 31;
     }
     if (bamp && !(vdrive_bam_isset(vdrive, bamp, sector))) {
@@ -897,9 +941,15 @@ int vdrive_bam_is_sector_allocated(struct vdrive_s *vdrive,
     if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_NP) {
         sector ^= 7;
     }
+    /* 8280: sector 0 and 27-31 of each side do not exist */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+        && !vdrive_sector_valid(vdrive, track, sector)) {
+        return -1;
+    }
     bamp = vdrive_bam_get_track_entry(vdrive, track, sector);
-    /* D9090/60 groups 32 sectors per bam group */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+    /* D9090/60 and 8280 group 32 sectors per bam group */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
+        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
         sector &= 31;
     }
     if (bamp && !vdrive_bam_isset(vdrive, bamp, sector)) {
@@ -963,6 +1013,12 @@ void vdrive_bam_clear_all(vdrive_t *vdrive)
                 vdrive->bam_state[i >> 8] = 1;
             }
             break;
+        case VDRIVE_IMAGE_FORMAT_8280:
+            for (i = 0x100; i < vdrive->bam_size; i += 0x100) {
+                memset(bam + i + BAM_BIT_MAP_8280, 0, 0x100 - BAM_BIT_MAP_8280);
+                vdrive->bam_state[i >> 8] = 1;
+            }
+            break;
         default:
             log_error(LOG_DEFAULT,
                       "Unknown disk type %u.  Cannot clear BAM.",
@@ -1000,7 +1056,8 @@ void vdrive_bam_create_empty_bam(vdrive_t *vdrive, const char *name, uint8_t *id
 
     if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_8050
         && vdrive->image_format != VDRIVE_IMAGE_FORMAT_8250
-        && vdrive->image_format != VDRIVE_IMAGE_FORMAT_9000) {
+        && vdrive->image_format != VDRIVE_IMAGE_FORMAT_9000
+        && vdrive->image_format != VDRIVE_IMAGE_FORMAT_8280) {
         vdrive->bam[0] = vdrive->Dir_Track;
         vdrive->bam[1] = vdrive->Dir_Sector;
         /* position 2 will be overwritten later for 2040/1581/NP */
@@ -1202,6 +1259,78 @@ void vdrive_bam_create_empty_bam(vdrive_t *vdrive, const char *name, uint8_t *id
                 }
             }
             break;
+        case VDRIVE_IMAGE_FORMAT_8280:
+            {
+                uint8_t tmp[256];
+                unsigned int i, b;
+
+                /* fixed layout of a fresh 8280 format ($F562) */
+                vdrive->Dir_Track = DIR_TRACK_8280;
+                vdrive->Dir_Sector = DIR_SECTOR_8280;
+                vdrive->Header_Track = DIR_TRACK_8280;
+                vdrive->Header_Sector = HDR_SECTOR_8280;
+                vdrive->Bam_Track = BAM_TRACK_8280;
+                vdrive->Bam_Sector = BAM_SECTOR_8280;
+
+                /* parameter block, track 0 sector 1 */
+                memset(tmp, 0, 256);
+                tmp[0] = PARAM_TRACK_8280;      /* bad sector list */
+                tmp[1] = BSL_SECTOR_8280;
+                tmp[2] = 0x00;                  /* DOS 3.0 signature */
+                tmp[3] = 0xff;
+                tmp[4] = vdrive->Dir_Track;
+                tmp[5] = vdrive->Dir_Sector;
+                tmp[6] = vdrive->Header_Track;
+                tmp[7] = vdrive->Header_Sector;
+                tmp[8] = vdrive->Bam_Track;
+                tmp[9] = vdrive->Bam_Sector;
+                tmp[10] = id[0];
+                tmp[11] = id[1];
+                vdrive_write_sector(vdrive, tmp, PARAM_TRACK_8280, PARAM_SECTOR_8280);
+
+                /* bad sector list, track 0 sector 2: no bad sectors */
+                memset(tmp, 0xff, 256);
+                vdrive_write_sector(vdrive, tmp, PARAM_TRACK_8280, BSL_SECTOR_8280);
+
+                /* header: link to directory, name, id, "3A" */
+                vdrive->bam[0] = vdrive->Dir_Track;
+                vdrive->bam[1] = vdrive->Dir_Sector;
+                memset(vdrive->bam + vdrive->bam_name, 0xa0, 27);
+                mystrncpy(vdrive->bam + vdrive->bam_name, (const uint8_t *)name, 16U);
+                mystrncpy(vdrive->bam + vdrive->bam_id, id, 2U);
+                vdrive->bam[BAM_VERSION_9000] = 51;
+                vdrive->bam[BAM_VERSION_9000 + 1] = 65;
+                vdrive->bam_tracks[0] = vdrive->Header_Track;
+                vdrive->bam_sectors[0] = vdrive->Header_Sector;
+
+                /* BAM blocks on 1/1, 26/1, 51/1, 76/1, 25 tracks each,
+                   track 0 included; all sectors start as used and are
+                   freed by the validate after the format */
+                for (b = 0; b < 4; b++) {
+                    i = (b + 1) << 8;
+                    if (b < 3) {
+                        vdrive->bam[i + 0] = BAM_TRACK_8280 + (b + 1) * BAM_TRACKS_8280;
+                        vdrive->bam[i + 1] = BAM_SECTOR_8280;
+                    } else {
+                        vdrive->bam[i + 0] = 0xff;
+                        vdrive->bam[i + 1] = 0xff;
+                    }
+                    if (b > 0) {
+                        vdrive->bam[i + 2] = BAM_TRACK_8280 + (b - 1) * BAM_TRACKS_8280;
+                        vdrive->bam[i + 3] = BAM_SECTOR_8280;
+                    } else {
+                        vdrive->bam[i + 2] = 0xff;
+                        vdrive->bam[i + 3] = 0xff;
+                    }
+                    vdrive->bam[i + 4] = b * BAM_TRACKS_8280;
+                    vdrive->bam[i + 5] = (b < 3) ? (b + 1) * BAM_TRACKS_8280
+                                                 : NUM_TRACKS_8280 + 1;
+                    vdrive->bam_tracks[b + 1] = BAM_TRACK_8280 + b * BAM_TRACKS_8280;
+                    vdrive->bam_sectors[b + 1] = BAM_SECTOR_8280;
+                    vdrive->bam_state[b + 1] = 1;
+                }
+            }
+            break;
         default:
             log_error(LOG_DEFAULT,
                       "Unknown disk type %u.  Cannot create BAM.",
@@ -1293,6 +1422,13 @@ int vdrive_bam_read_bam(vdrive_t *vdrive)
 {
     int err = -1, i;
 
+    /* an unformatted 8280 disk has no valid parameter block: the real
+       drive reports 74 DRIVE NOT READY for everything but formatting */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+        && !vdrive_8280_formatted(vdrive, NULL)) {
+        return CBMDOS_IPE_NOT_READY;
+    }
+
     switch (vdrive->image_format) {
         case VDRIVE_IMAGE_FORMAT_2040:
         case VDRIVE_IMAGE_FORMAT_1541:
@@ -1302,6 +1438,7 @@ int vdrive_bam_read_bam(vdrive_t *vdrive)
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_NP:
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
             /* read all the individual BAM blocks based on the BAM size */
             for (i = 0; i < vdrive->bam_size >> 8; i++) {
                 err = vdrive_bam_read_bam_block(vdrive, i);
@@ -1353,6 +1490,7 @@ int vdrive_bam_write_bam(vdrive_t *vdrive)
         case VDRIVE_IMAGE_FORMAT_8050:
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
         case VDRIVE_IMAGE_FORMAT_NP:
             /* write the individual BAM blocks based on the BAM size */
             for (i = 0; i < vdrive->bam_size >> 8; i++) {
@@ -1448,6 +1586,7 @@ unsigned int vdrive_bam_free_block_count(vdrive_t *vdrive)
                 }
                 break;
             case VDRIVE_IMAGE_FORMAT_9000:
+            case VDRIVE_IMAGE_FORMAT_8280:
                 /* More than 1 BAM entry per track */
                 for (s = 0; s < vdrive->image->sectors ; s += 32 ) {
                     bamp = vdrive_bam_get_track_entry(vdrive, t, s);
@@ -1566,6 +1705,7 @@ void vdrive_bam_setup_bam(vdrive_t *vdrive)
             /* doesn't have a BAM */
             break;
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
             vdrive->bam_tracks[0] = vdrive->Header_Track;
             vdrive->bam_sectors[0] = vdrive->Header_Sector;
             vdrive->bam_tracks[1] = vdrive->Bam_Track;

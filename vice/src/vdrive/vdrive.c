@@ -378,6 +378,71 @@ int vdrive_8280_formatted(vdrive_t *vdrive, uint8_t *param)
         && vdrive_sector_valid(vdrive, param[8], param[9]);
 }
 
+/* ------------------------------------------------------------------------- */
+/* block chain links, see vdrive.h */
+
+static int vdrive_link_reversed(const vdrive_t *vdrive)
+{
+    return vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD;
+}
+
+/* returns 1 and the next block if there is one, 0 at the end of the chain
+   (then *sector is the last byte used and *track the "no track" value) */
+int vdrive_link_get(const vdrive_t *vdrive, const uint8_t *buf,
+                    unsigned int *track, unsigned int *sector)
+{
+    if (vdrive_link_reversed(vdrive)) {
+        if (buf[0] == 0xff) {
+            *track = vdrive_no_track(vdrive);
+            *sector = buf[1];
+            return 0;
+        }
+        *track = buf[1];
+        *sector = buf[0];
+        return 1;
+    }
+    *track = buf[0];
+    *sector = buf[1];
+    return buf[0] != 0;
+}
+
+int vdrive_link_is_end(const vdrive_t *vdrive, const uint8_t *buf)
+{
+    if (vdrive_link_reversed(vdrive)) {
+        return buf[0] == 0xff;
+    }
+    return buf[0] == 0;
+}
+
+/* last byte used in the block; 0 if the block is not the end of a chain */
+unsigned int vdrive_link_last(const vdrive_t *vdrive, const uint8_t *buf)
+{
+    return vdrive_link_is_end(vdrive, buf) ? buf[1] : 0;
+}
+
+void vdrive_link_set(const vdrive_t *vdrive, uint8_t *buf,
+                     unsigned int track, unsigned int sector)
+{
+    if (vdrive_link_reversed(vdrive)) {
+        buf[0] = (uint8_t)sector;
+        buf[1] = (uint8_t)track;
+    } else {
+        buf[0] = (uint8_t)track;
+        buf[1] = (uint8_t)sector;
+    }
+}
+
+void vdrive_link_set_end(const vdrive_t *vdrive, uint8_t *buf, unsigned int last)
+{
+    buf[0] = vdrive_link_reversed(vdrive) ? 0xff : 0;
+    buf[1] = (uint8_t)last;
+}
+
+unsigned int vdrive_no_track(const vdrive_t *vdrive)
+{
+    return vdrive_link_reversed(vdrive) ? 0x100 : 0;
+}
+
 /*
     check if a (track, sector) exists on the disk; loops over all sector
     numbers of a track use this to skip the gaps of the 8280 sector byte

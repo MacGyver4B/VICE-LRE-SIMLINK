@@ -567,6 +567,14 @@ static int vdrive_command_u1a2b(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
                 goto out;
             }
 
+            /* 8280: the DOS checks track, side and sector before every
+               disk job ($D873) and reports 66 with the bad values */
+            if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+                && !vdrive_sector_valid(vdrive, track, sector)) {
+                status = CBMDOS_IPE_ILLEGAL_TRACK_OR_SECTOR;
+                goto out;
+            }
+
             if (cmd->command[1] == '2' || cmd->command[1] == 'B') {
                 /* For write */
 #if 0

@@ -709,11 +709,22 @@ int vdrive_dir_first_directory(vdrive_t *vdrive,
     memcpy(l, &p->dir.buffer[vdrive->bam_name], 16);
     vdrive_dir_no_a0_pads(l, 16);
     l += 16;
-    *l++ = '"';
-    *l++ = ' ';
-    vdrive_get_header_id(vdrive, p->dir.buffer, l);
-    vdrive_dir_no_a0_pads(l, 5);
-    l += 5;
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+        /* HD-DOS (NEWDIR): 16 name characters and a blank inside the
+           quotes, then ID and DOS version without a trailing blank */
+        *l++ = ' ';
+        *l++ = '"';
+        *l++ = ' ';
+        vdrive_get_header_id(vdrive, p->dir.buffer, l);
+        vdrive_dir_no_a0_pads(l, 4);
+        l += 4;
+    } else {
+        *l++ = '"';
+        *l++ = ' ';
+        vdrive_get_header_id(vdrive, p->dir.buffer, l);
+        vdrive_dir_no_a0_pads(l, 5);
+        l += 5;
+    }
     /* add in extra two spaces lost to the starting address on the subsequent
         headers */
     if (p->small) {

@@ -874,6 +874,18 @@ static void hd_store_ram(diskunit_context_t *drv, uint16_t addr, uint8_t v)
     drv->drive_ram[addr & 0x3fff] = v;
 }
 
+/* page 0: the CPU core passes zero page,X addresses unwrapped */
+static uint8_t hd_read_zero(diskunit_context_t *drv, uint16_t addr)
+{
+    return drv->cpu->cpu_last_data = drv->drive_ram[addr & 0xff];
+}
+
+static void hd_store_zero(diskunit_context_t *drv, uint16_t addr, uint8_t v)
+{
+    drv->cpu->cpu_last_data = v;
+    drv->drive_ram[addr & 0xff] = v;
+}
+
 static uint8_t hd_read_rom(diskunit_context_t *drv, uint16_t addr)
 {
     return drv->cpu->cpu_last_data = drv->trap_rom[addr & 0x7fff];
@@ -1002,7 +1014,8 @@ void hd806x_mem_init(diskunit_context_t *drv)
     drivecpud_context_t *cpud = drv->cpud;
 
     drv->cpu->pageone = drv->drive_ram + 0x100;
-    drivemem_set_func(cpud, 0x00, 0x40, hd_read_ram, hd_store_ram, NULL, drv->drive_ram, 0x00003ffd);
+    drivemem_set_func(cpud, 0x00, 0x01, hd_read_zero, hd_store_zero, NULL, drv->drive_ram, 0x000000fd);
+    drivemem_set_func(cpud, 0x01, 0x40, hd_read_ram, hd_store_ram, NULL, &drv->drive_ram[0x0100], 0x01003ffd);
     drivemem_set_func(cpud, 0x40, 0x60, hd_read_pd, hd_store_pd, hd_peek_pd, NULL, 0);
     drivemem_set_func(cpud, 0x60, 0x80, hd_read_dr, hd_store_dr, hd_peek_dr, NULL, 0);
     drivemem_set_func(cpud, 0x80, 0xa0, hd_read_dma, hd_store_dma, NULL, NULL, 0);

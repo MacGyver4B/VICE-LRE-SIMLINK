@@ -128,12 +128,10 @@ static unsigned int vdrive_rel_blocks_max(vdrive_t *vdrive)
             maximum = (maximum * 720) / 726;
             break;
         case VDRIVE_IMAGE_FORMAT_8280:
-            /* not verified on a real drive: tracks 1-76, both sides, minus
-               BAM blocks, header and first directory block, minus the side
-               sectors as for the D9090/60 */
-            maximum = NUM_TRACKS_8280 * NUM_SIDES_8280 * NUM_SECTORS_8280
-                - 4 - 1 - 1;
-            maximum = (maximum * 720) / 726;
+            /* the 8280 DOS has no fixed limit; 52 FILE TOO LARGE only comes
+               when the super side sector overflows ($EC1D), which needs more
+               than the disk holds, so the disk runs full (72) first */
+            maximum = NUM_TRACKS_8280 * NUM_SIDES_8280 * NUM_SECTORS_8280;
             break;
         case VDRIVE_IMAGE_FORMAT_NP:
             /* CMD HD 1.92: 65216 free blocks: 64676 "logically allocatable"

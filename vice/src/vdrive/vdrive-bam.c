@@ -280,14 +280,12 @@ int vdrive_bam_alloc_first_free_sector(vdrive_t *vdrive,
     /* this obviously means the behavior selecting the first sector of the
        drive depends on what it did in the past since reset */
     if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
-        /* 8280 ($FB65): directory track +-1 alternately, starting at
-           sector 1; if that track is full, continue with the normal search */
+        /* 8280 ($FB65): directory track +1 / -1 alternately (+1 first
+           after reset), sector 1; the search ($FAD3) adds the interleave
+           first, so the first block is normally sector 11 */
         vdrive->d90toggle ^= 1;
         *track = vdrive->Dir_Track + (vdrive->d90toggle ? 1 : -1);
         *sector = 1;
-        if (!vdrive_bam_alloc_worker(vdrive, *track, sector)) {
-            return 0;
-        }
         if (!vdrive_bam_alloc_next_free_sector(vdrive, track, sector)) {
             return 0;
         }
@@ -564,8 +562,9 @@ int vdrive_bam_alloc_next_free_sector_interleave(vdrive_t *vdrive,
 
     /* For D9090/60, when all the other space is full, we can use the
        directory track */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
-        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+    /* (the 8280 does not do this: $FAD3 only visits tracks 1..dir-1 and
+       dir+1..76 and reports 72 DISK FULL) */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
         /* start at sector 10 (interleave), as head gets set back to 0 */
         *sector = 10;
         *track = vdrive->Dir_Track;

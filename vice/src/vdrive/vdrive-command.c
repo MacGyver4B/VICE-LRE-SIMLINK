@@ -62,6 +62,7 @@ static log_t vdrive_command_log = LOG_DEFAULT;
 
 static int vdrive_command_format_internal(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd);
 static int vdrive_command_format_worker(struct vdrive_s *vdrive, uint8_t *disk_name, uint8_t *disk_id);
+static void vdrive_command_allocate_bsl_8280(vdrive_t *vdrive);
 static int vdrive_command_validate_internal(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd);
 static int vdrive_command_block(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd);
 static int vdrive_command_memory(vdrive_t *vdrive, uint8_t *buffer, unsigned int length);
@@ -3051,9 +3052,10 @@ int vdrive_command_validate(vdrive_t *vdrive)
             vdrive_bam_allocate_chain_255(vdrive, vdrive->Bam_Track, vdrive->Bam_Sector);
             /* header, which links into the directory */
             vdrive_bam_allocate_chain(vdrive, vdrive->Header_Track, vdrive->Header_Sector);
-            /* parameter block and bad sector list on track 0 */
+            /* bad sector list and the sectors it lists, then the
+               parameter block (same order as the DOS) */
+            vdrive_command_allocate_bsl_8280(vdrive);
             vdrive_bam_allocate_sector(vdrive, PARAM_TRACK_8280, PARAM_SECTOR_8280);
-            vdrive_bam_allocate_sector(vdrive, PARAM_TRACK_8280, BSL_SECTOR_8280);
             break;
     }
 
@@ -3418,6 +3420,51 @@ out:
     lib_free(po);
 
     return status;
+}
+
+/*
+    8280 ($F5FA): allocate the bad sector list and every sector it lists.
+    The list starts at the sector named in bytes 0/1 of the parameter block
+    (0/2 after a format) and continues through the links in bytes 0/1
+    (end: $FF).  From byte 2 on it is one stream: sector bytes for the
+    current track, $FF followed by the next track, $FF $FF is the end.  The
+    current track starts as the track of the list itself.  A fresh format
+    without bad sectors leaves the whole block $FF.
+ */
+static void vdrive_command_allocate_bsl_8280(vdrive_t *vdrive)
+{
+    uint8_t param[256], buf[256];
+    unsigned int t, s, trk = 0;
+    int i, blocks = 0, newtrack = 0;
+
+    if (!vdrive_8280_formatted(vdrive, param)) {
+        return;
+    }
+    t = param[0];
+    s = param[1];
+    trk = t;
+    while (t != 0xff && blocks++ < 64) {
+        if (!vdrive_sector_valid(vdrive, t, s)
+            || vdrive_read_sector(vdrive, buf, t, s) != 0) {
+            return;
+        }
+        vdrive_bam_allocate_sector(vdrive, t, s);
+        for (i = 2; i < 256; i++) {
+            if (newtrack) {
+                if (buf[i] == 0xff) {
+                    return;     /* $FF $FF: end of list */
+                }
+                trk = buf[i];
+                newtrack = 0;
+            } else if (buf[i] == 0xff) {
+                newtrack = 1;
+            } else if (vdrive_sector_valid(vdrive, trk, buf[i])) {
+                vdrive_bam_allocate_sector(vdrive, trk, buf[i]);
+            }
+        }
+        t = buf[0];
+        s = buf[1];
+    }
 }
 
 static int vdrive_command_format_worker(struct vdrive_s *vdrive, uint8_t *disk_name, uint8_t *disk_id)

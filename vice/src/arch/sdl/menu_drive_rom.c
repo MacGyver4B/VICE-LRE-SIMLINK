@@ -49,6 +49,9 @@ UI_MENU_DEFINE_FILE_STRING(DosName3040)
 UI_MENU_DEFINE_FILE_STRING(DosName4040)
 UI_MENU_DEFINE_FILE_STRING(DosName1001)
 UI_MENU_DEFINE_FILE_STRING(DosName9000)
+UI_MENU_DEFINE_FILE_STRING(DosName8280)
+UI_MENU_DEFINE_FILE_STRING(DosName8062)
+UI_MENU_DEFINE_FILE_STRING(DosName8070)
 UI_MENU_DEFINE_FILE_STRING(DosName1571cr)
 UI_MENU_DEFINE_FILE_STRING(DosName1551)
 
@@ -171,6 +174,27 @@ UI_MENU_DEFINE_FILE_STRING(DosName1551)
         .data     = (ui_callback_data_t)"Select D9090/60 ROM image" \
     }
 
+#define DRIVE_ROM_8280_ITEM                                         \
+    {   .string   = "8280 ROM file",                                \
+        .type     = MENU_ENTRY_DIALOG,                              \
+        .callback = file_string_DosName8280_callback,               \
+        .data     = (ui_callback_data_t)"Select 8280 ROM image"     \
+    }
+
+#define DRIVE_ROM_8062_ITEM                                         \
+    {   .string   = "8061/8062 ROM file",                           \
+        .type     = MENU_ENTRY_DIALOG,                              \
+        .callback = file_string_DosName8062_callback,               \
+        .data     = (ui_callback_data_t)"Select 8061/8062 ROM image" \
+    }
+
+#define DRIVE_ROM_8070_ITEM                                         \
+    {   .string   = "8070 ROM file",                                \
+        .type     = MENU_ENTRY_DIALOG,                              \
+        .callback = file_string_DosName8070_callback,               \
+        .data     = (ui_callback_data_t)"Select 8070 ROM image"     \
+    }
+
 const ui_menu_entry_t c128_drive_rom_menu[] = {
     DRIVE_ROM_1540_ITEM,
     DRIVE_ROM_1541_ITEM,
@@ -188,6 +212,9 @@ const ui_menu_entry_t c128_drive_rom_menu[] = {
     DRIVE_ROM_4040_ITEM,
     DRIVE_ROM_1001_ITEM,
     DRIVE_ROM_9000_ITEM,
+    DRIVE_ROM_8280_ITEM,
+    DRIVE_ROM_8062_ITEM,
+    DRIVE_ROM_8070_ITEM,
     SDL_MENU_LIST_END
 };
 
@@ -221,6 +248,9 @@ const ui_menu_entry_t iec_ieee_drive_rom_menu[] = {
     DRIVE_ROM_4040_ITEM,
     DRIVE_ROM_1001_ITEM,
     DRIVE_ROM_9000_ITEM,
+    DRIVE_ROM_8280_ITEM,
+    DRIVE_ROM_8062_ITEM,
+    DRIVE_ROM_8070_ITEM,
     SDL_MENU_LIST_END
 };
 
@@ -231,6 +261,9 @@ const ui_menu_entry_t ieee_drive_rom_menu[] = {
     DRIVE_ROM_4040_ITEM,
     DRIVE_ROM_1001_ITEM,
     DRIVE_ROM_9000_ITEM,
+    DRIVE_ROM_8280_ITEM,
+    DRIVE_ROM_8062_ITEM,
+    DRIVE_ROM_8070_ITEM,
     SDL_MENU_LIST_END
 };
 

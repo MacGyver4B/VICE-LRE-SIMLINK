@@ -77,6 +77,7 @@ static unsigned int vdrive_rel_has_super(vdrive_t *vdrive)
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_9000:
         case VDRIVE_IMAGE_FORMAT_8280:
+        case VDRIVE_IMAGE_FORMAT_HD:
         case VDRIVE_IMAGE_FORMAT_NP:
             /* has super side sector */
             super = 1;
@@ -1652,6 +1653,20 @@ void vdrive_rel_scratch(vdrive_t *vdrive, unsigned int t, unsigned int s)
         /* make sure offset if 0xfe */
         if (tmp[2]!=0xfe) return;
         /* loop through and delete all the side-sector groups */
+        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+            /* HD-DOS: groups are stored as sector, track (91 at most);
+               unused entries are $FF or 0/0 */
+            for (i = 0; i < 91; i++) {
+                if (tmp[3 + i * 2] == 0xff
+                    || (tmp[3 + i * 2] == 0 && tmp[4 + i * 2] == 0)) {
+                    break;
+                }
+                vdrive_dir_free_chain(vdrive, tmp[4 + i * 2], tmp[3 + i * 2]);
+            }
+            /* the super side sector itself */
+            vdrive_bam_free_sector(vdrive, t, s);
+            return;
+        }
         for(i=0;i<126;i++) {
             vdrive_dir_free_chain(vdrive, tmp[3+i*2], tmp[3+1+i*2]);
         }

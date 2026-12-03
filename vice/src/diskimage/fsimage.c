@@ -277,6 +277,9 @@ int fsimage_read_sector(const disk_image_t *image, uint8_t *buf, const disk_addr
         case DISK_IMAGE_TYPE_DHD:
         case DISK_IMAGE_TYPE_D90:
         case DISK_IMAGE_TYPE_D8280:
+        case DISK_IMAGE_TYPE_D61:
+        case DISK_IMAGE_TYPE_D62:
+        case DISK_IMAGE_TYPE_D68:
             return fsimage_dxx_read_sector(image, buf, dadr);
         case DISK_IMAGE_TYPE_G64:
         case DISK_IMAGE_TYPE_G71:
@@ -319,6 +322,9 @@ int fsimage_write_sector(disk_image_t *image, const uint8_t *buf,
         case DISK_IMAGE_TYPE_DHD:
         case DISK_IMAGE_TYPE_D90:
         case DISK_IMAGE_TYPE_D8280:
+        case DISK_IMAGE_TYPE_D61:
+        case DISK_IMAGE_TYPE_D62:
+        case DISK_IMAGE_TYPE_D68:
             if (fsimage_dxx_write_sector(image, buf, dadr) < 0) {
                 return -1;
             }

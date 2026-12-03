@@ -63,6 +63,7 @@ static log_t vdrive_command_log = LOG_DEFAULT;
 static int vdrive_command_format_internal(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd);
 static int vdrive_command_format_worker(struct vdrive_s *vdrive, uint8_t *disk_name, uint8_t *disk_id);
 static void vdrive_command_allocate_bsl_8280(vdrive_t *vdrive);
+static void vdrive_command_allocate_system_hd(vdrive_t *vdrive);
 static int vdrive_command_validate_internal(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd);
 static int vdrive_command_block(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd);
 static int vdrive_command_memory(vdrive_t *vdrive, uint8_t *buffer, unsigned int length);
@@ -254,10 +255,9 @@ int vdrive_command_execute(vdrive_t *vdrive, const uint8_t *buf,
 
     /* 8280: on an unformatted disk only format (N), block access (B, U)
        and memory commands work; everything else is 74 DRIVE NOT READY */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
-        && cmd.command[0] != 'N' && cmd.command[0] != 'B'
+    if (cmd.command[0] != 'N' && cmd.command[0] != 'B'
         && cmd.command[0] != 'U' && cmd.command[0] != 'M'
-        && !vdrive_8280_formatted(vdrive, NULL)) {
+        && vdrive_unformatted(vdrive)) {
         status = CBMDOS_IPE_NOT_READY;
         goto out;
     }
@@ -569,7 +569,8 @@ static int vdrive_command_u1a2b(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
 
             /* 8280: the DOS checks track, side and sector before every
                disk job ($D873) and reports 66 with the bad values */
-            if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+            if ((vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+                 || vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD)
                 && !vdrive_sector_valid(vdrive, track, sector)) {
                 status = CBMDOS_IPE_ILLEGAL_TRACK_OR_SECTOR;
                 goto out;
@@ -887,6 +888,13 @@ static int vdrive_command_copy(vdrive_t *vdrive, cbmdos_cmd_parse_plus_t *cmd)
     int wp, rn;
     int i, k, m, x;
     bufferinfo_t *p = &(vdrive->buffers[15]);
+
+    /* the copy code builds its own chains and side sectors; not yet
+       adapted to HD-DOS */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+        log_warning(vdrive_command_log, "COPY on HD-DOS images is not supported yet.");
+        return vdrive_command_set_error(vdrive, CBMDOS_IPE_INVAL, 0, 0);
+    }
 
     /* backup current partition information */
     int origpart = vdrive->current_part;
@@ -3010,7 +3018,8 @@ int vdrive_command_validate(vdrive_t *vdrive)
 
     /* First, map out the header (BAM) and the directory, themselves. */
     if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_9000
-        && vdrive->image_format != VDRIVE_IMAGE_FORMAT_8280) {
+        && vdrive->image_format != VDRIVE_IMAGE_FORMAT_8280
+        && vdrive->image_format != VDRIVE_IMAGE_FORMAT_HD) {
         status = vdrive_command_allocate_chain(vdrive, vdrive->Bam_Track,
                                                vdrive->Bam_Sector, NULL);
         if (status != CBMDOS_IPE_OK) {
@@ -3065,6 +3074,16 @@ int vdrive_command_validate(vdrive_t *vdrive)
                parameter block (same order as the DOS) */
             vdrive_command_allocate_bsl_8280(vdrive);
             vdrive_bam_allocate_sector(vdrive, PARAM_TRACK_8280, PARAM_SECTOR_8280);
+            break;
+        case VDRIVE_IMAGE_FORMAT_HD:
+            /* REBUILD-BAMS: volume label, BAM chain, bad sector lists and
+               the sectors they list; then the directory chain */
+            vdrive_command_allocate_system_hd(vdrive);
+            status = vdrive_command_allocate_chain(vdrive, vdrive->Dir_Track,
+                                                   vdrive->Dir_Sector, NULL);
+            if (status != CBMDOS_IPE_OK) {
+                goto bad;
+            }
             break;
     }
 
@@ -3476,6 +3495,48 @@ static void vdrive_command_allocate_bsl_8280(vdrive_t *vdrive)
     }
 }
 
+/*
+    HD-DOS ($HDRAL): allocate the volume label, every BAM block (chained
+    through bytes 3/4 as sector, track up to sector $FF), every bad sector
+    list block (chained through bytes 3/4) and every bad sector listed in it
+    (pairs sector, track from byte 6 up to sector $FF).
+ */
+static void vdrive_command_allocate_system_hd(vdrive_t *vdrive)
+{
+    uint8_t vol[256], buf[256];
+    unsigned int t, s, i, n;
+
+    if (!vdrive_hd_formatted(vdrive, vol)) {
+        return;
+    }
+    vdrive_bam_allocate_sector(vdrive, HD_VOL_TRACK, HD_VOL_SECTOR);
+
+    s = vol[HD_VOL_BAM];
+    t = vol[HD_VOL_BAM + 1];
+    for (n = 0; s != 0xff && n < VDRIVE_BAM_MAX_STATES; n++) {
+        if (vdrive_read_sector(vdrive, buf, t, s) != 0) {
+            break;
+        }
+        vdrive_bam_allocate_sector(vdrive, t, s);
+        s = buf[HD_BAM_NEXT];
+        t = buf[HD_BAM_NEXT + 1];
+    }
+
+    s = vol[HD_VOL_BSL];
+    t = vol[HD_VOL_BSL + 1];
+    for (n = 0; s != 0xff && n < 64; n++) {
+        if (vdrive_read_sector(vdrive, buf, t, s) != 0) {
+            break;
+        }
+        vdrive_bam_allocate_sector(vdrive, t, s);
+        for (i = HD_BSL_FIRST; i < 255 && buf[i] != 0xff; i += 2) {
+            vdrive_bam_allocate_sector(vdrive, buf[i + 1], buf[i]);
+        }
+        s = buf[HD_BSL_NEXT];
+        t = buf[HD_BSL_NEXT + 1];
+    }
+}
+
 static int vdrive_command_format_worker(struct vdrive_s *vdrive, uint8_t *disk_name, uint8_t *disk_id)
 {
     uint8_t tmp[256];
@@ -3514,8 +3575,9 @@ static int vdrive_command_format_worker(struct vdrive_s *vdrive, uint8_t *disk_n
         for (t = vdrive->Part_Start; t <= vdrive->Part_End; t++) {
             max_sector = vdrive_get_max_sectors(vdrive, t);
             for (s = 0; s < (unsigned int)max_sector; s++) {
-                /* the 8280 sector byte has gaps (sector 0, 27-31) */
-                if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+                /* the 8280 and HD-DOS sector bytes have gaps */
+                if ((vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+                     || vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD)
                     && !vdrive_sector_valid(vdrive, t, s)) {
                     continue;
                 }
@@ -3528,7 +3590,7 @@ static int vdrive_command_format_worker(struct vdrive_s *vdrive, uint8_t *disk_n
     }
 
     /* Make the first dir-entry.  */
-    tmp[1] = 255;
+    vdrive_link_set_end(vdrive, tmp, 255);
 
     /* if NP type, reset to root directory */
     if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_NP) {

@@ -620,9 +620,8 @@ int vdrive_iec_open(vdrive_t *vdrive, const uint8_t *name, unsigned int length,
 
     /* 8280: files and directory need a formatted disk (parameter block on
        track 0, sector 1); direct access buffers ('#') still work */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
-        && !(cmd_parse->command && cmd_parse->command[0] == '#')
-        && !vdrive_8280_formatted(vdrive, NULL)) {
+    if (!(cmd_parse->command && cmd_parse->command[0] == '#')
+        && vdrive_unformatted(vdrive)) {
         vdrive_command_set_error(vdrive, CBMDOS_IPE_NOT_READY, 0, 0);
         status = SERIAL_ERROR;
         goto out;
@@ -721,6 +720,14 @@ int vdrive_iec_open(vdrive_t *vdrive, const uint8_t *name, unsigned int length,
             status = SERIAL_ERROR;
             goto out;
         }
+        /* HD-DOS relative files (super side sector with sector, track
+           links) are not supported yet */
+        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+            log_warning(vdrive_iec_log, "REL files on HD-DOS images are not supported yet.");
+            vdrive_command_set_error(vdrive, CBMDOS_IPE_BAD_TYPE, 0, 0);
+            status = SERIAL_ERROR;
+            goto out;
+        }
         /* At this point the record lengths are the same (or will be), so set
             them equal. */
         if (slot) {
@@ -781,7 +788,8 @@ static int iec_write_sequential(vdrive_t *vdrive, bufferinfo_t *bi, int length)
         if (retval < 0) {
             /* real drives don't return DISK FULL, they say report 67;
                the 8280 does report 72 ($FB1F) */
-            if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+            if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+                || vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
                 vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0);
             } else {
                 vdrive_command_set_error(vdrive, CBMDOS_IPE_ILLEGAL_SYSTEM_T_OR_S,
@@ -818,7 +826,8 @@ static int iec_write_sequential(vdrive_t *vdrive, bufferinfo_t *bi, int length)
         if (retval < 0) {
             /* real drives don't return DISK FULL, they say report 67;
                the 8280 does report 72 ($FB1F) */
-            if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+            if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+                || vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
                 vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0);
             } else {
                 vdrive_command_set_error(vdrive, CBMDOS_IPE_ILLEGAL_SYSTEM_T_OR_S,

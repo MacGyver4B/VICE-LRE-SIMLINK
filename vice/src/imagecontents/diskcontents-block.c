@@ -126,7 +126,12 @@ image_contents_t *diskcontents_block_read(vdrive_t *vdrive, int part)
            IMAGE_CONTENTS_NAME_LEN);
     contents->name[IMAGE_CONTENTS_NAME_LEN] = 0;
 
-    memcpy(contents->id, vdrive->bam + vdrive->bam_id, IMAGE_CONTENTS_ID_LEN);
+    {
+        uint8_t hid[5];
+
+        vdrive_get_header_id(vdrive, vdrive->bam, hid);
+        memcpy(contents->id, hid, IMAGE_CONTENTS_ID_LEN);
+    }
     contents->id[IMAGE_CONTENTS_ID_LEN] = 0;
 
     contents->blocks_free = (int)vdrive_bam_free_block_count(vdrive);

@@ -648,8 +648,10 @@ int vdrive_bam_allocate_chain(vdrive_t *vdrive, unsigned int t, unsigned int s)
 {
     uint8_t tmp[256];
     int rc;
+    int more = (t != vdrive_no_track(vdrive))
+               && (t != 0 || vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD);
 
-    while (t) {
+    while (more) {
         /* Check for illegal track or sector.  */
         if (disk_image_check_sector(vdrive->image, t, s) < 0) {
             vdrive_command_set_error(vdrive, CBMDOS_IPE_ILLEGAL_TRACK_OR_SECTOR,
@@ -669,8 +671,7 @@ int vdrive_bam_allocate_chain(vdrive_t *vdrive, unsigned int t, unsigned int s)
             return CBMDOS_IPE_NOT_READY;
         }
 
-        t = (int)tmp[0];
-        s = (int)tmp[1];
+        more = vdrive_link_get(vdrive, tmp, &t, &s);
     }
     return CBMDOS_IPE_OK;
 }

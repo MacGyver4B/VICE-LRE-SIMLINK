@@ -39,6 +39,7 @@
 #define BAM_BIT_MAP_8250        BAM_BIT_MAP_8050
 #define BAM_BIT_MAP_NP          32
 #define BAM_BIT_MAP_9000        16
+#define BAM_BIT_MAP_8280        6
 #define BAM_VERSION_1541        165     /* position of DOS version (2A/2C)
                                            in BAM blk */
 #define BAM_VERSION_1581        25

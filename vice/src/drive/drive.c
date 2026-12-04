@@ -402,8 +402,10 @@ void drive_set_active_led_color(unsigned int type, unsigned int dnr)
              */
             drive_led_color[dnr] = DRIVE_LED1_GREEN | DRIVE_LED2_RED;
             break;
-        case DRIVE_TYPE_8062:
+        case DRIVE_TYPE_8062:   /* emulated: green while reading, red while writing */
         case DRIVE_TYPE_8070:
+            drive_led_color[dnr] = DRIVE_LED1_GREEN | DRIVE_LED2_RED;
+            break;
         case DRIVE_TYPE_8280:
         case DRIVE_TYPE_9000:   /* red drive1, green power, red drive2, horizontal, round */
             drive_led_color[dnr] = DRIVE_LED1_RED | DRIVE_LED2_RED;

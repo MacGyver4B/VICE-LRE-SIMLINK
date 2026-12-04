@@ -109,7 +109,16 @@ typedef struct hd806x_s {
     uint16_t jobs, hdrs, realid, dskid, nmiram;
     unsigned int njobs;
     uint8_t bufpage;
+
+    /* activity LED per drive: green while reading, red while writing; a job
+       takes no time at job level, so the LED stays on for LED_HOLD cycles */
+    CLOCK led_until[2];
+    alarm_t *led_alarm;         /* switches the LEDs off */
 } hd806x_t;
+
+#define LED_HOLD    50000       /* drive cycles, 50 ms at 1 MHz */
+#define LED_READ    1           /* led_status bit 0: LED1, green */
+#define LED_WRITE   2           /* led_status bit 1: LED2, red */
 
 typedef struct hd806x_via_prv_s {
     hd806x_t *hd;
@@ -122,6 +131,7 @@ static int hd_changed[NUM_DISK_UNITS][2];
 static int hd806x_debug = -1;
 
 static void hd_update(hd806x_t *hd);
+static void hd_led_job(hd806x_t *hd, unsigned int d, int kind);
 
 int hd806x_is_type(unsigned int type)
 {
@@ -349,6 +359,18 @@ static uint8_t hd_do_job(hd806x_t *hd, unsigned int j, uint8_t job)
     }
     switch (job & 0xf0) {
         case JOB_READ:
+        case JOB_VERIFY:
+            hd_led_job(hd, d, LED_READ);
+            break;
+        case JOB_WRITE:
+        case JOB_FORMAT:
+            hd_led_job(hd, d, LED_WRITE);
+            break;
+        default:
+            break;
+    }
+    switch (job & 0xf0) {
+        case JOB_READ:
             return hd_read(img, buf, t, s) < 0 ? RES_NOHDR : RES_OK;
         case JOB_WRITE:
             if (img->read_only) {
@@ -382,6 +404,72 @@ static uint8_t hd_do_job(hd806x_t *hd, unsigned int j, uint8_t job)
     }
 }
 
+/* LED of drive d; keeps the on time of LED1 for its brightness (PWM) */
+static void hd_led_set(hd806x_t *hd, unsigned int d, int status)
+{
+    drive_t *drive = hd->unit->drives[d];
+    CLOCK now = *(hd->unit->clk_ptr);
+
+    if (drive == NULL || drive->led_status == status) {
+        return;
+    }
+    if (drive->led_status & 1) {
+        drive->led_active_ticks += now - drive->led_last_change_clk;
+    }
+    drive->led_last_change_clk = now;
+    drive->led_status = status;
+}
+
+static void hd_led_job(hd806x_t *hd, unsigned int d, int kind)
+{
+    drive_t *drive = hd->unit->drives[d];
+
+    if (drive == NULL) {
+        return;
+    }
+    /* one colour at a time (the UI mixes both into one LED): red wins
+       while writes are still within the hold time */
+    if (drive->led_status & LED_WRITE) {
+        kind = LED_WRITE;
+    }
+    hd_led_set(hd, d, kind);
+    hd->led_until[d] = *(hd->unit->clk_ptr) + LED_HOLD;
+    if (hd->led_alarm != NULL) {
+        alarm_set(hd->led_alarm, hd->led_until[d]);
+    }
+}
+
+static void hd_led_expire(hd806x_t *hd)
+{
+    unsigned int d;
+    CLOCK next = 0;
+
+    for (d = 0; d < 2; d++) {
+        drive_t *drive = hd->unit->drives[d];
+
+        if (drive == NULL || drive->led_status == 0) {
+            continue;
+        }
+        if (*(hd->unit->clk_ptr) >= hd->led_until[d]) {
+            hd_led_set(hd, d, 0);
+        } else if (next == 0 || hd->led_until[d] < next) {
+            next = hd->led_until[d];
+        }
+    }
+    if (hd->led_alarm != NULL) {
+        if (next != 0) {
+            alarm_set(hd->led_alarm, next);
+        } else {
+            alarm_unset(hd->led_alarm);
+        }
+    }
+}
+
+static void hd_led_alarm(CLOCK offset, void *data)
+{
+    hd_led_expire((hd806x_t *)data);
+}
+
 static void hd_run_jobs(hd806x_t *hd)
 {
     uint8_t *ram = hd->unit->drive_ram;
@@ -390,6 +478,7 @@ static void hd_run_jobs(hd806x_t *hd)
     if (!hd->valid) {
         return;
     }
+    hd_led_expire(hd);
     for (d = 0; d < 2; d++) {
         if (hd_changed[hd->unit->mynumber][d]) {
             hd_refresh_drive(hd, d);
@@ -576,16 +665,6 @@ static void pia_store(hd806x_t *hd, pia6520_t *p, unsigned int reg, uint8_t v)
             break;
     }
     pia_update_irq(hd);
-    if (p == &hd->dr && (reg & 3) == 2) {
-        /* select lights: 0 = lit */
-        uint8_t b = (uint8_t)(p->orb | ~p->ddrb);
-        if (hd->unit->drives[0]) {
-            hd->unit->drives[0]->led_status = (b & 0x04) ? 0 : 1;
-        }
-        if (hd->unit->drives[1]) {
-            hd->unit->drives[1]->led_status = (b & 0x08) ? 0 : 1;
-        }
-    }
     hd_update(hd);
 }
 
@@ -1084,6 +1163,7 @@ void hd806x_init(diskunit_context_t *unit)
     viacore_init(hd->via, unit->cpu->alarm_context, unit->cpu->int_status);
     hd->pia_int_num = interrupt_cpu_status_int_new(unit->cpu->int_status, "806xPIA");
     hd->bus_alarm = alarm_new(unit->cpu->alarm_context, "806xBus", hd_bus_alarm, hd);
+    hd->led_alarm = alarm_new(unit->cpu->alarm_context, "806xLED", hd_led_alarm, hd);
 }
 
 void hd806x_shutdown(diskunit_context_t *unit)
@@ -1117,6 +1197,9 @@ void hd806x_reset(diskunit_context_t *unit)
     if (hd->bus_alarm != NULL) {
         alarm_unset(hd->bus_alarm);
     }
+    if (hd->led_alarm != NULL) {
+        alarm_unset(hd->led_alarm);
+    }
     hd->bus_pending = 0;
     if (hd806x_is_type(unit->type)) {
         unsigned int d;
@@ -1127,7 +1210,9 @@ void hd806x_reset(diskunit_context_t *unit)
             if (unit->drives[d] != NULL) {
                 unit->drives[d]->current_half_track = 0;
                 unit->drives[d]->side = 0;
+                unit->drives[d]->led_status = 0;
             }
+            hd->led_until[d] = 0;
         }
         viacore_reset(hd->via);
         /* release the lines */

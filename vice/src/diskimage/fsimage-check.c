@@ -53,7 +53,8 @@ int fsimage_check_sector(const disk_image_t *image, unsigned int track,
     unsigned int sectors = 0, i;
 
     if (image->type != DISK_IMAGE_TYPE_D90
-        && image->type != DISK_IMAGE_TYPE_D8280 && track < 1) {
+        && image->type != DISK_IMAGE_TYPE_D8280
+        && !disk_image_is_hddos(image->type) && track < 1) {
         return FSIMAGE_BAD_TRKNUM;
     }
 
@@ -206,6 +207,28 @@ int fsimage_check_sector(const disk_image_t *image, unsigned int track,
               sectors = (sectors << 5) + (sector & 31);
             we use a more optimized function here */
             sectors = track * (image->sectors & (~31)) + sector;
+            break;
+        case DISK_IMAGE_TYPE_D61:
+        case DISK_IMAGE_TYPE_D62:
+        case DISK_IMAGE_TYPE_D68:
+            /* HD-DOS: head in bits 6-7, sector (from 0) in bits 0-5; the
+               image is stored cylinder by cylinder, head by head */
+            {
+                unsigned int heads = disk_image_hddos_heads(image);
+                unsigned int nsec, t;
+
+                if (track > image->tracks) {
+                    return FSIMAGE_BAD_TRKNUM;
+                }
+                nsec = disk_image_hddos_sectors(image->type, track);
+                if ((sector >> 6) >= heads || (sector & 63) >= nsec) {
+                    return FSIMAGE_BAD_SECNUM;
+                }
+                for (t = 0; t < track; t++) {
+                    sectors += disk_image_hddos_sectors(image->type, t) * heads;
+                }
+                sectors += (sector >> 6) * nsec + (sector & 63);
+            }
             break;
         case DISK_IMAGE_TYPE_D8280:
             /* the sector byte holds the side in bits 5-7 and the sector

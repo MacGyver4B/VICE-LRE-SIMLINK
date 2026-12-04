@@ -82,6 +82,8 @@ static int vdrive_dir_get_interleave(unsigned int type)
         case VDRIVE_IMAGE_FORMAT_9000:
         case VDRIVE_IMAGE_FORMAT_8280:
             return 3;
+        case VDRIVE_IMAGE_FORMAT_HD:
+            return 1;
         case VDRIVE_IMAGE_FORMAT_1581:
         case VDRIVE_IMAGE_FORMAT_NP:
             return 1;
@@ -197,11 +199,15 @@ void vdrive_dir_remove_slot(vdrive_dir_context_t *dir)
 
     vdrive_dir_free_chain(vdrive, t, s);
 
-    /* Free side sectors.  */
+    /* Free side sectors.  On HD-DOS only relative files have them; 0/0 is
+       a valid data block there, not "none". */
     t = (int) dir->buffer[dir->slot * 32 + SLOT_SIDE_TRACK];
     s = (int) dir->buffer[dir->slot * 32 + SLOT_SIDE_SECTOR];
 
-    vdrive_rel_scratch(vdrive, t, s);
+    if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_HD
+        || (dir->buffer[dir->slot * 32 + SLOT_TYPE_OFFSET] & 0x07) == CBMDOS_FT_REL) {
+        vdrive_rel_scratch(vdrive, t, s);
+    }
 
     /* Update bam */
     vdrive_bam_write_bam(vdrive);
@@ -336,6 +342,18 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
     /*
      * If length < 0, create new directory-entry if possible
      */
+    if (dir->find_length < 0 && vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+        /* HD-DOS: a new directory sector comes from the primary allocation
+           ($NXTDS), anywhere on the disk */
+        unsigned int nt = 0, ns = 0;
+
+        if (vdrive_bam_alloc_first_free_sector(vdrive, &nt, &ns) < 0) {
+            return NULL;
+        }
+        /* find_next_directory_sector allocates it again */
+        vdrive_bam_free_sector(vdrive, nt, ns);
+        return find_next_directory_sector(dir, nt, ns);
+    }
     if (dir->find_length < 0) {
         int i, h, h2;
         unsigned int sector, max_sector, max_sector_all, stride;
@@ -692,7 +710,7 @@ int vdrive_dir_first_directory(vdrive_t *vdrive,
     l += 16;
     *l++ = '"';
     *l++ = ' ';
-    memcpy(l, &p->dir.buffer[vdrive->bam_id], 5);
+    vdrive_get_header_id(vdrive, p->dir.buffer, l);
     vdrive_dir_no_a0_pads(l, 5);
     l += 5;
     /* add in extra two spaces lost to the starting address on the subsequent

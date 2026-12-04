@@ -614,6 +614,16 @@ int vdrive_iec_open(vdrive_t *vdrive, const uint8_t *name, unsigned int length,
     }
     p->partition = vdrive_realpart(vdrive, cmd_parse->drive);
 
+    /* 8280: files and directory need a formatted disk (parameter block on
+       track 0, sector 1); direct access buffers ('#') still work */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+        && !(cmd_parse->command && cmd_parse->command[0] == '#')
+        && !vdrive_8280_formatted(vdrive, NULL)) {
+        vdrive_command_set_error(vdrive, CBMDOS_IPE_NOT_READY, 0, 0);
+        status = SERIAL_ERROR;
+        goto out;
+    }
+
     /*
      * Internal buffer ?
      */
@@ -765,9 +775,14 @@ static int iec_write_sequential(vdrive_t *vdrive, bufferinfo_t *bi, int length)
         s_new = 0;
         retval = vdrive_bam_alloc_first_free_sector(vdrive, &t_new, &s_new);
         if (retval < 0) {
-            /* real drives don't return DISK FULL, they say report 67 */
-            vdrive_command_set_error(vdrive, CBMDOS_IPE_ILLEGAL_SYSTEM_T_OR_S,
-                vdrive->num_tracks + 1, 1);
+            /* real drives don't return DISK FULL, they say report 67;
+               the 8280 does report 72 ($FB1F) */
+            if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+                vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0);
+            } else {
+                vdrive_command_set_error(vdrive, CBMDOS_IPE_ILLEGAL_SYSTEM_T_OR_S,
+                    vdrive->num_tracks + 1, 1);
+            }
 /*            vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0); */
             return -1;
         }
@@ -797,9 +812,14 @@ static int iec_write_sequential(vdrive_t *vdrive, bufferinfo_t *bi, int length)
         s_new = bi->sector;
         retval = vdrive_bam_alloc_next_free_sector(vdrive, &t_new, &s_new);
         if (retval < 0) {
-            /* real drives don't return DISK FULL, they say report 67 */
-            vdrive_command_set_error(vdrive, CBMDOS_IPE_ILLEGAL_SYSTEM_T_OR_S,
-                vdrive->num_tracks + 1, 1);
+            /* real drives don't return DISK FULL, they say report 67;
+               the 8280 does report 72 ($FB1F) */
+            if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+                vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0);
+            } else {
+                vdrive_command_set_error(vdrive, CBMDOS_IPE_ILLEGAL_SYSTEM_T_OR_S,
+                    vdrive->num_tracks + 1, 1);
+            }
 /*            vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0); */
             return -1;
         }

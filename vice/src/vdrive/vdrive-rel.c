@@ -520,6 +520,13 @@ static int vdrive_rel_add_sector(vdrive_t *vdrive, unsigned int secondary, unsig
 
         t_super = t_new;
         s_super = s_new;
+        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280 || rel_hd(vdrive)) {
+            /* DOS 3.0 (8280, $E5B2) and HD-DOS reload the header of the
+               first data block before allocating the super side sector,
+               so it follows the data block, not the side sector */
+            t_super = *track;
+            s_super = *sector;
+        }
 
         /* Does this image require a real super side sector? */
         if (vdrive_rel_has_super(vdrive)) {
@@ -1671,9 +1678,10 @@ int vdrive_rel_write(vdrive_t *vdrive, uint8_t data, unsigned int secondary)
             /* Couldn't grow it, error generated in function. */
             goto out;
         }
-        /* HD-DOS clears the 50 of the P command once the file has grown
-           (checked with the 8062 DOS 901488) */
-        if (rel_hd(vdrive) && vdrive->last_code == CBMDOS_IPE_NO_RECORD) {
+        /* HD-DOS and the 8280 DOS clear the 50 of the P command once the
+           file has grown (checked with the real DOS ROMs) */
+        if ((rel_hd(vdrive) || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280)
+            && vdrive->last_code == CBMDOS_IPE_NO_RECORD) {
             vdrive_command_set_error(vdrive, CBMDOS_IPE_OK, 0, 0);
         }
     }
@@ -1904,6 +1912,11 @@ void vdrive_rel_scratch(vdrive_t *vdrive, unsigned int t, unsigned int s)
         }
         for(i=0;i<126;i++) {
             vdrive_dir_free_chain(vdrive, tmp[3+i*2], tmp[3+1+i*2]);
+        }
+        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+            /* the 8280 DOS frees the super side sector too (checked with
+               the real DOS 3.0) */
+            vdrive_bam_free_sector(vdrive, t, s);
         }
     } else {
         /* just remove this chain */

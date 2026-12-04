@@ -61,6 +61,7 @@
 #include "hd806x.h"
 #include "interrupt.h"
 #include "lib.h"
+#include "maincpu.h"
 #include "log.h"
 #include "parallel.h"
 #include "types.h"
@@ -85,6 +86,13 @@ typedef struct pia6520_s {
     uint8_t orb, ddrb, crb;
 } pia6520_t;
 
+/* the listeners must be ready (NRFD high, NDAC low) this long before DAV
+   goes out.  When the PET ends a TALK it releases NRFD and 6 cycles later
+   NDAC, then pulls ATN; a byte the DOS had already queued would go out on
+   NRFD high and the release of NDAC would look like its acceptance, so it
+   was lost.  With the hold time the byte stays queued, ATN comes, and the
+   DOS sends it again after the next TALK. */
+#define HD_DAV_SETTLE 12
 #define HD_MAX_JOBS 64          /* job queue entries (the 8070 ROM has 34) */
 #define HD_JOB_TIME 2000        /* drive cycles until a job reports back */
 
@@ -105,6 +113,8 @@ typedef struct hd806x_s {
     int dav_latched;
     int rfd_lock, rfd_armed;    /* RFDMSK: NRFD lock on ATN low-then-high */
     alarm_t *bus_alarm;         /* reacts to bus changes one cycle later */
+    alarm_t *dav_alarm;         /* DAV after the listeners stayed ready */
+    CLOCK ready_since;          /* NRFD high and NDAC low since, 0 = not */
     int bus_pending;
 
     /* found in the ROM */
@@ -116,10 +126,9 @@ typedef struct hd806x_s {
     /* activity LED per drive: green while reading, red while writing; a job
        takes no time at job level, so the LED stays on for LED_HOLD cycles */
     CLOCK led_until[2];
-    /* a job's result is reported HD_JOB_TIME cycles after it was done, as
-       the drive would need some time; with no time at all an ATN of the
-       PET hits the DOS at a moment it never sees on a real drive, and a
-       byte of a directory listing went missing on a change of drives */
+    /* a job's result is reported HD_JOB_TIME cycles after it was done,
+       roughly like the controller code of fdc.c, which looks for new jobs
+       about every 2 ms; the real drive needs much longer */
     CLOCK job_until[HD_MAX_JOBS];
     uint8_t job_res[HD_MAX_JOBS];
     alarm_t *led_alarm;         /* switches the LEDs off */
@@ -743,12 +752,28 @@ static void hd_update(hd806x_t *hd)
         } else {
             ndac = !(parallel_dav && nrfd);
         }
-        /* DAVO: CB2 low while talking (PB6 low); waits for NRFD high */
+        /* DAVO: CB2 low while talking (PB6 low); goes out once the
+           listeners have been ready for HD_DAV_SETTLE cycles */
         dav_req = !(orb & 0x40) && !via->cb2_out_state;
-        if (!dav_req) {
-            hd->dav_latched = 0;
-        } else if (!hd->dav_latched && !(parallel_nrfd && !hd->o_nrfd)) {
-            hd->dav_latched = 1;
+        {
+            uint8_t me = (uint8_t)(PARALLEL_DRV0 << unit->mynumber);
+            int ready = !(parallel_nrfd & ~me) && (parallel_ndac & ~me) && !atn;
+            CLOCK now = *(unit->clk_ptr);
+
+            if (!ready) {
+                hd->ready_since = 0;
+            } else if (hd->ready_since == 0) {
+                hd->ready_since = now;
+            }
+            if (!dav_req) {
+                hd->dav_latched = 0;
+            } else if (!hd->dav_latched && ready) {
+                if (now - hd->ready_since >= HD_DAV_SETTLE) {
+                    hd->dav_latched = 1;
+                } else if (hd->dav_alarm != NULL) {
+                    alarm_set(hd->dav_alarm, hd->ready_since + HD_DAV_SETTLE);
+                }
+            }
         }
         dav = hd->dav_latched;
         eoi = !(orb & 0x10) && !(orb & 0x40) ? 1 : 0;
@@ -758,8 +783,8 @@ static void hd_update(hd806x_t *hd)
         }
 
         if (hd806x_debug && (nrfd != hd->o_nrfd || ndac != hd->o_ndac || dav != hd->o_dav)) {
-            log_message(hd_log, "clk=%lu pc=%04x atn=%d ack=%d nrfd=%d ndac=%d dav=%d eoi=%d bus=%02x | in dav=%d ndac=%d nrfd=%d orb=%02x pcr=%02x ifr=%02x ier=%02x cra=%02x",
-                        (unsigned long)*(unit->clk_ptr), (unsigned int)unit->cpu->cpu_regs.pc, atn, atnack, nrfd, ndac, dav, eoi, bus,
+            log_message(hd_log, "mclk=%lu clk=%lu pc=%04x atn=%d ack=%d nrfd=%d ndac=%d dav=%d eoi=%d bus=%02x | in dav=%d ndac=%d nrfd=%d orb=%02x pcr=%02x ifr=%02x ier=%02x cra=%02x",
+                        (unsigned long)maincpu_clk, (unsigned long)*(unit->clk_ptr), (unsigned int)unit->cpu->cpu_regs.pc, atn, atnack, nrfd, ndac, dav, eoi, bus,
                         parallel_dav != 0, parallel_ndac != 0, parallel_nrfd != 0, orb, via->via[VIA_PCR], (unsigned int)via->ifr, (unsigned int)via->ier, hd->dr.cra);
         }
         if (nrfd != hd->o_nrfd) {
@@ -792,7 +817,16 @@ static void hd_update(hd806x_t *hd)
             }
             viacore_signal(via, VIA_SIG_CA1, davi ? VIA_SIG_RISE : VIA_SIG_FALL);
         }
-        ndaci = !parallel_ndac;
+        /* NDAC to CB1: while talking only an acceptance counts, i.e. NDAC
+           going high while our DAV is out (IEEE-488 source handshake).
+           Without this the release of NDAC at the end of a TALK (the PET
+           lets go of NRFD and NDAC before ATN) looked like the acceptance
+           of a byte the DOS had queued but never sent, and it was lost. */
+        if (!(orb & 0x40)) {
+            ndaci = !parallel_ndac && hd->o_dav;
+        } else {
+            ndaci = !parallel_ndac;
+        }
         if (ndaci != hd->s_ndaci) {
             hd->s_ndaci = ndaci;
             viacore_set_cb1(via, ndaci != 0);
@@ -817,9 +851,19 @@ static void hd_update(hd806x_t *hd)
     hd->busy = 0;
 }
 
+/* the listeners have been ready for HD_DAV_SETTLE cycles: DAV may go out */
+static void hd_dav_alarm(CLOCK offset, void *data)
+{
+    hd806x_t *hd = (hd806x_t *)data;
+
+    alarm_unset(hd->dav_alarm);
+    hd_update(hd);
+}
+
 /* The drive reacts to changes on the bus a cycle later, never from inside
    the line change of another device (the virtual IEEE device expects the
    handshake in order). */
+
 static void hd_bus_alarm(CLOCK offset, void *data)
 {
     hd806x_t *hd = (hd806x_t *)data;
@@ -1199,6 +1243,7 @@ void hd806x_init(diskunit_context_t *unit)
     hd->pia_int_num = interrupt_cpu_status_int_new(unit->cpu->int_status, "806xPIA");
     hd->bus_alarm = alarm_new(unit->cpu->alarm_context, "806xBus", hd_bus_alarm, hd);
     hd->led_alarm = alarm_new(unit->cpu->alarm_context, "806xLED", hd_led_alarm, hd);
+    hd->dav_alarm = alarm_new(unit->cpu->alarm_context, "806xDAV", hd_dav_alarm, hd);
 }
 
 void hd806x_shutdown(diskunit_context_t *unit)
@@ -1236,6 +1281,10 @@ void hd806x_reset(diskunit_context_t *unit)
     if (hd->led_alarm != NULL) {
         alarm_unset(hd->led_alarm);
     }
+    if (hd->dav_alarm != NULL) {
+        alarm_unset(hd->dav_alarm);
+    }
+    hd->ready_since = 0;
     hd->bus_pending = 0;
     if (hd806x_is_type(unit->type)) {
         unsigned int d;

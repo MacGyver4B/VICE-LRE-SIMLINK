@@ -47,6 +47,7 @@
 
 #define D80_FILE_SIZE      533248        /* D80 image, 77 tracks */
 #define D82_FILE_SIZE     1066496        /* D82 image, 77 tracks */
+#define D8280_FILE_SIZE   1025024        /* D82 image of a CBM 8280: 77 tracks, 2 sides, 26 sectors */
 #define D1M_FILE_SIZE      829440        /* D1M image, 81 tracks */
 #define D1M_FILE_SIZE_E    832680        /* D1M image, 81 tracks with errors */
 #define D2M_FILE_SIZE     1658880        /* D2M image, 81 tracks */
@@ -74,6 +75,7 @@
 #define DISK_IMAGE_TYPE_D81 1581
 #define DISK_IMAGE_TYPE_D80 8050
 #define DISK_IMAGE_TYPE_D82 8250
+#define DISK_IMAGE_TYPE_D8280 8280 /* CBM 8280 (8", IBM 2D), stored as .d82 */
 #define DISK_IMAGE_TYPE_TAP 1531 /* FIXME: this is nonsense, rename and move elsewhere */
 #define DISK_IMAGE_TYPE_D1M 1000
 #define DISK_IMAGE_TYPE_D2M 2000

@@ -404,6 +404,7 @@ static const char *disk_image_type(const disk_image_t *image)
     switch (image->type) {
         case DISK_IMAGE_TYPE_D80: return "D80";
         case DISK_IMAGE_TYPE_D82: return "D82";
+        case DISK_IMAGE_TYPE_D8280: return "D82";
         case DISK_IMAGE_TYPE_D64: return "D64";
         case DISK_IMAGE_TYPE_D67: return "D67";
         case DISK_IMAGE_TYPE_G64: return "G64";

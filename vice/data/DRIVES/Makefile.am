@@ -14,6 +14,9 @@ drv_DATA = \
 	dos2040-901468-06+07.bin \
 	dos3040-901468-11-13.bin \
 	dos4040-901468-14-16.bin \
-	dos9000-300516+7-revC.bin
+	dos9000-300516+7-revC.bin \
+	dos8280-300542+3.bin \
+	dos8062-901488-01+02.bin \
+	dos8070-x03.bin
 
 EXTRA_DIST = $(drv_DATA)

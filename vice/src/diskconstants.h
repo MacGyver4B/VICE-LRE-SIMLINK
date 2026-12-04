@@ -164,6 +164,26 @@
 #define DIR_TRACK_8250         DIR_TRACK_8050
 #define DIR_SECTOR_8250        DIR_SECTOR_8050
 
+/* CBM 8280: tracks 0-76, two sides, sectors 1-26 per side.  The sector byte
+   carries the side in bits 5-7 and the sector in bits 0-4, also in all links
+   on disk.  Track 0 holds the parameter block (0/1) and the bad sector list
+   (0/2); directory, header and BAM are located through the parameter block. */
+#define NUM_TRACKS_8280        76       /* highest track, track 0 exists */
+#define NUM_SIDES_8280         2
+#define NUM_SECTORS_8280       26       /* sectors 1-26 per side */
+#define NUM_BLOCKS_8280        4004
+#define PARAM_TRACK_8280       0
+#define PARAM_SECTOR_8280      1
+#define BSL_SECTOR_8280        2
+#define DIR_TRACK_8280         38
+#define DIR_SECTOR_8280        10
+#define HDR_SECTOR_8280        20
+#define BAM_TRACK_8280         1
+#define BAM_SECTOR_8280        1
+#define BAM_TRACKS_8280        25       /* tracks per BAM block */
+#define HDR_NAME_8280          6
+#define HDR_ID_8280            24
+
 #define MAX_TRACKS_9000        152      /* for now */
 #define BAM_NAME_9000          6
 #define BAM_ID_9000            24

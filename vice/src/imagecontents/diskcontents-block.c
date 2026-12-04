@@ -189,12 +189,9 @@ image_contents_t *diskcontents_block_read(vdrive_t *vdrive, int part)
             }
         }
 
-        if (buffer[0] == 0) {
+        if (!vdrive_link_get(vdrive, buffer, &curr_track, &curr_sector)) {
             break;
         }
-
-        curr_track = (int)buffer[0];
-        curr_sector = (int)buffer[1];
     }
 
     circular_check_free();

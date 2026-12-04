@@ -311,6 +311,9 @@ int vdrive_get_max_sectors(vdrive_t *vdrive, unsigned int track)
             return 256;
         case VDRIVE_IMAGE_FORMAT_9000:
             return vdrive->image->sectors;
+        case VDRIVE_IMAGE_FORMAT_8280:
+            /* range of the sector byte: side in bit 5, sectors 1-26 */
+            return NUM_SIDES_8280 * 32;
         default:
             log_message(vdrive_log,
                         "Unknown disk type %u.  Cannot calculate max sectors",
@@ -327,9 +330,61 @@ int vdrive_get_max_sectors_per_head(vdrive_t *vdrive, unsigned int track)
     switch (vdrive->image_format) {
         case VDRIVE_IMAGE_FORMAT_9000:
             return 32;
+        case VDRIVE_IMAGE_FORMAT_8280:
+            /* sectors 0-26; sector 0 never exists, so its BAM bit is never
+               free and the wraparound matches the DOS (+interleave, -27, -1) */
+            return NUM_SECTORS_8280 + 1;
         default:
             return vdrive_get_max_sectors(vdrive, track);
     }
+}
+
+/*
+    distance between the sector numbers of two heads/sides in the sector byte;
+    the same as the sectors per head except for the 8280, where the side sits
+    in bit 5 but only 27 sector numbers are used
+ */
+int vdrive_get_sector_stride(vdrive_t *vdrive, unsigned int track)
+{
+    switch (vdrive->image_format) {
+        case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
+            return 32;
+        default:
+            return vdrive_get_max_sectors_per_head(vdrive, track);
+    }
+}
+
+/*
+    8280: check the parameter block on track 0, sector 1 like the DOS does
+    ($D383): bytes 2/3 must be $00 $FF, otherwise the drive reports 74 DRIVE
+    NOT READY.  The pointers to directory, header and BAM must be valid too.
+    Returns 1 if the disk is formatted, 0 otherwise.
+ */
+int vdrive_8280_formatted(vdrive_t *vdrive, uint8_t *param)
+{
+    uint8_t tmp[256];
+
+    if (param == NULL) {
+        param = tmp;
+    }
+    memset(param, 0, 256);
+    if (vdrive_read_sector(vdrive, param, PARAM_TRACK_8280, PARAM_SECTOR_8280) != 0) {
+        return 0;
+    }
+    return param[2] == 0x00 && param[3] == 0xff
+        && vdrive_sector_valid(vdrive, param[4], param[5])
+        && vdrive_sector_valid(vdrive, param[6], param[7])
+        && vdrive_sector_valid(vdrive, param[8], param[9]);
+}
+
+/*
+    check if a (track, sector) exists on the disk; loops over all sector
+    numbers of a track use this to skip the gaps of the 8280 sector byte
+ */
+int vdrive_sector_valid(vdrive_t *vdrive, unsigned int track, unsigned int sector)
+{
+    return disk_image_check_sector(vdrive->image, track, sector) >= 0;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -508,6 +563,13 @@ int vdrive_attach_image(disk_image_t *image, unsigned int unit,
                 return -1;
             }
             haspt = 1;
+            break;
+        case DISK_IMAGE_TYPE_D8280:
+            vdrive->image_format = VDRIVE_IMAGE_FORMAT_8280;
+            vdrive->num_tracks = NUM_TRACKS_8280;
+            /* header block plus four BAM blocks of 25 tracks each */
+            vdrive->bam_size = 5 * 0x100;
+            vdrive->current_offset = 0;
             break;
         case DISK_IMAGE_TYPE_D90:
             vdrive->image_format = VDRIVE_IMAGE_FORMAT_9000;
@@ -717,6 +779,34 @@ void vdrive_set_disk_geometry(vdrive_t *vdrive)
                     vdrive->Header_Sector = 20;
                     vdrive->Dir_Track = i;
                     vdrive->Dir_Sector = 10;
+                }
+                /* drive has track 0 */
+                vdrive->Part_Start = 0;
+                break;
+            }
+        case VDRIVE_IMAGE_FORMAT_8280:
+            {
+                uint8_t tmp[256];
+
+                /* the parameter block on track 0, sector 1 points to the
+                   directory, the header and the first BAM block */
+                vdrive->bam_name = HDR_NAME_8280;
+                vdrive->bam_id = HDR_ID_8280;
+                if (vdrive_8280_formatted(vdrive, tmp)) {
+                    vdrive->Dir_Track = tmp[4];
+                    vdrive->Dir_Sector = tmp[5];
+                    vdrive->Header_Track = tmp[6];
+                    vdrive->Header_Sector = tmp[7];
+                    vdrive->Bam_Track = tmp[8];
+                    vdrive->Bam_Sector = tmp[9];
+                } else {
+                    /* not formatted: use the layout of a fresh format */
+                    vdrive->Dir_Track = DIR_TRACK_8280;
+                    vdrive->Dir_Sector = DIR_SECTOR_8280;
+                    vdrive->Header_Track = DIR_TRACK_8280;
+                    vdrive->Header_Sector = HDR_SECTOR_8280;
+                    vdrive->Bam_Track = BAM_TRACK_8280;
+                    vdrive->Bam_Sector = BAM_SECTOR_8280;
                 }
                 /* drive has track 0 */
                 vdrive->Part_Start = 0;

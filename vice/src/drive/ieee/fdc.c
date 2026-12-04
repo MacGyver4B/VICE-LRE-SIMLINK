@@ -35,6 +35,7 @@
 
 #include "alarm.h"
 #include "attach.h"
+#include "diskconstants.h"
 #include "diskimage.h"
 #include "drive-check.h"
 #include "drive.h"
@@ -805,6 +806,13 @@ static void int_fdc(CLOCK offset, void *data)
             drive = diskunit_context[fnum]->drives[0];
             if (DOS_IS_80(sysfdc->drive_type)) {
                 drive->current_half_track = 2 * 38;
+                sysfdc->buffer[0] = 2;
+            } else if (sysfdc->drive_type == DRIVE_TYPE_8280) {
+                /* the directory track of the 8280, both drives */
+                drive->current_half_track = 2 * DIR_TRACK_8280;
+                if (diskunit_context[fnum]->drives[1] != NULL) {
+                    diskunit_context[fnum]->drives[1]->current_half_track = 2 * DIR_TRACK_8280;
+                }
                 sysfdc->buffer[0] = 2;
             } else if (DOS_IS_90(sysfdc->drive_type)) {
                 drive->current_half_track = 2 * (153/2);

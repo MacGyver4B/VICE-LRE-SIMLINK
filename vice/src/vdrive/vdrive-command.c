@@ -2968,6 +2968,62 @@ bad:
     return status;
 }
 
+/* Compress the directory as the 8280 DOS (COMPRS) and HD-DOS do on
+   validate: only closed entries are kept, packed from the first directory
+   block on; the remaining blocks of the chain are dropped (the BAM is
+   rebuilt afterwards).  The DOS allocates the following blocks anew; here
+   the existing chain is reused, which gives the same result as long as the
+   chain was allocated by the DOS in the first place. */
+static void vdrive_command_compress_dir(vdrive_t *vdrive)
+{
+    uint8_t blk[256], out[256];
+    unsigned int chain_t[256], chain_s[256], n = 0, o = 0, i, e, t, s;
+    uint8_t *ent;
+    unsigned int nent = 0, cap = 64;
+
+    ent = lib_malloc(cap * 30);
+    t = vdrive->Dir_Track;
+    s = vdrive->Dir_Sector;
+    while (n < 256) {
+        if (vdrive_read_sector(vdrive, blk, t, s) != 0) {
+            lib_free(ent);
+            return;                     /* leave it to the validate */
+        }
+        chain_t[n] = t;
+        chain_s[n] = s;
+        n++;
+        for (e = 0; e < 8; e++) {
+            if (blk[e * 32 + 2] & CBMDOS_FT_CLOSED) {
+                if (nent == cap) {
+                    cap *= 2;
+                    ent = lib_realloc(ent, cap * 30);
+                }
+                memcpy(&ent[nent * 30], &blk[e * 32 + 2], 30);
+                nent++;
+            }
+        }
+        if (!vdrive_link_get(vdrive, blk, &t, &s)) {
+            break;
+        }
+    }
+    /* write the entries back, 8 per block */
+    for (i = 0; i < n; i++) {
+        memset(out, 0, 256);
+        for (e = 0; e < 8 && o < nent; e++, o++) {
+            memcpy(&out[e * 32 + 2], &ent[o * 30], 30);
+        }
+        if (o < nent && i + 1 < n) {
+            vdrive_link_set(vdrive, out, chain_t[i + 1], chain_s[i + 1]);
+            vdrive_write_sector(vdrive, out, chain_t[i], chain_s[i]);
+        } else {
+            vdrive_link_set_end(vdrive, out, 0xff);
+            vdrive_write_sector(vdrive, out, chain_t[i], chain_s[i]);
+            break;
+        }
+    }
+    lib_free(ent);
+}
+
 int vdrive_command_validate(vdrive_t *vdrive)
 {
     unsigned int t = 0, s = 0;
@@ -2993,6 +3049,11 @@ int vdrive_command_validate(vdrive_t *vdrive)
     /* don't initialize as it will reset the parition on 1581's */
     /* close all files first */
     vdrive_close_all_channels_partition(vdrive, vdrive->current_part);
+
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280
+        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+        vdrive_command_compress_dir(vdrive);
+    }
 
     /* save BAM incase there is some kind of error */
     oldbam = lib_malloc(vdrive->bam_size);

@@ -1023,7 +1023,8 @@ void vdrive_set_disk_geometry(vdrive_t *vdrive)
         vdrive->cheadersector[vdrive->current_part] = vdrive->Header_Sector;
         vdrive->cdirtrack[vdrive->current_part] = vdrive->Dir_Track;
         vdrive->cdirsector[vdrive->current_part] = vdrive->Dir_Sector;
-        vdrive->cpartstart[vdrive->current_part] = 1;
+        /* formats with data on track 0 (D90, 8280, HD-DOS) start at 0 */
+        vdrive->cpartstart[vdrive->current_part] = vdrive->Part_Start;
         vdrive->cpartend[vdrive->current_part] = vdrive->num_tracks;
     } else { /* otherwise use the current settings */
         vdrive->Header_Track = vdrive->cheadertrack[vdrive->current_part];

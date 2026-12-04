@@ -397,14 +397,14 @@ int disk_image_check_sector(const disk_image_t *image, unsigned int track,
  *
  * \param[in]   image   disk image
  *
- * \return  disk image identifier (nul-terminated 3-char string)
+ * \return  disk image identifier (nul-terminated, usually 3 chars)
  */
 static const char *disk_image_type(const disk_image_t *image)
 {
     switch (image->type) {
         case DISK_IMAGE_TYPE_D80: return "D80";
         case DISK_IMAGE_TYPE_D82: return "D82";
-        case DISK_IMAGE_TYPE_D8280: return "D82";
+        case DISK_IMAGE_TYPE_D8280: return "D8280";
         case DISK_IMAGE_TYPE_D64: return "D64";
         case DISK_IMAGE_TYPE_D67: return "D67";
         case DISK_IMAGE_TYPE_G64: return "G64";

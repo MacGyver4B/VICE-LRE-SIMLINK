@@ -314,6 +314,9 @@ int vdrive_get_max_sectors(vdrive_t *vdrive, unsigned int track)
         case VDRIVE_IMAGE_FORMAT_8280:
             /* range of the sector byte: side in bit 5, sectors 1-26 */
             return NUM_SIDES_8280 * 32;
+        case VDRIVE_IMAGE_FORMAT_HD:
+            /* range of the sector byte: head in bits 6-7 */
+            return vdrive->image->sectors;
         default:
             log_message(vdrive_log,
                         "Unknown disk type %u.  Cannot calculate max sectors",
@@ -334,6 +337,8 @@ int vdrive_get_max_sectors_per_head(vdrive_t *vdrive, unsigned int track)
             /* sectors 0-26; sector 0 never exists, so its BAM bit is never
                free and the wraparound matches the DOS (+interleave, -27, -1) */
             return NUM_SECTORS_8280 + 1;
+        case VDRIVE_IMAGE_FORMAT_HD:
+            return disk_image_hddos_sectors(vdrive->image->type, track);
         default:
             return vdrive_get_max_sectors(vdrive, track);
     }
@@ -350,6 +355,8 @@ int vdrive_get_sector_stride(vdrive_t *vdrive, unsigned int track)
         case VDRIVE_IMAGE_FORMAT_9000:
         case VDRIVE_IMAGE_FORMAT_8280:
             return 32;
+        case VDRIVE_IMAGE_FORMAT_HD:
+            return 64;
         default:
             return vdrive_get_max_sectors_per_head(vdrive, track);
     }
@@ -443,6 +450,93 @@ unsigned int vdrive_no_track(const vdrive_t *vdrive)
     return vdrive_link_reversed(vdrive) ? 0x100 : 0;
 }
 
+/* ------------------------------------------------------------------------- */
+/* HD-DOS (8061/8062 floppy D61/D62, 8070 hard disk D68) */
+
+/* BAM blocks of an HD-DOS image: cylinders covered by one BAM block, as
+   REBUILD-BAMS ($HDFAS) fills it (tracks are added while the bitmap index
+   is below 253) */
+static unsigned int hd_num_bams_image(const disk_image_t *image)
+{
+    unsigned int per = ((image->type == DISK_IMAGE_TYPE_D68) ? 4 : 8)
+                       * disk_image_hddos_heads(image);
+    unsigned int tpb = (240 + per - 1) / per;
+
+    return (image->tracks + 1 + tpb - 1) / tpb;
+}
+
+/* number of surfaces of the attached image */
+unsigned int vdrive_hd_heads(const vdrive_t *vdrive)
+{
+    return disk_image_hddos_heads(vdrive->image);
+}
+
+/* BAM bytes per track and surface: 64 bits on the floppy, 32 on the disk */
+unsigned int vdrive_hd_bam_bytes(const vdrive_t *vdrive)
+{
+    return (vdrive->image->type == DISK_IMAGE_TYPE_D68) ? 4 : 8;
+}
+
+unsigned int vdrive_hd_tracks_per_bam(const vdrive_t *vdrive)
+{
+    unsigned int per = vdrive_hd_bam_bytes(vdrive) * vdrive_hd_heads(vdrive);
+
+    return (240 + per - 1) / per;
+}
+
+unsigned int vdrive_hd_num_bams(const vdrive_t *vdrive)
+{
+    return hd_num_bams_image(vdrive->image);
+}
+
+/* check the volume label like the DOS does: $FF $FF, type 1, pointers to
+   directory, BAM and bad sector list on the disk, number of surfaces as the
+   image.  Returns 1 if the disk is formatted. */
+int vdrive_hd_formatted(vdrive_t *vdrive, uint8_t *vol)
+{
+    uint8_t tmp[256];
+
+    if (vol == NULL) {
+        vol = tmp;
+    }
+    memset(vol, 0, 256);
+    if (vdrive_read_sector(vdrive, vol, HD_VOL_TRACK, HD_VOL_SECTOR) != 0) {
+        return 0;
+    }
+    return vol[0] == 0xff && vol[1] == 0xff && vol[HD_VOL_TYPE] == 1
+        && (vol[HD_VOL_OPTIONS] & 7) == vdrive_hd_heads(vdrive)
+        && vdrive_sector_valid(vdrive, vol[HD_VOL_DIR + 1], vol[HD_VOL_DIR])
+        && vdrive_sector_valid(vdrive, vol[HD_VOL_BAM + 1], vol[HD_VOL_BAM])
+        && (vol[HD_VOL_BSL] == 0xff
+            || vdrive_sector_valid(vdrive, vol[HD_VOL_BSL + 1], vol[HD_VOL_BSL]));
+}
+
+void vdrive_get_header_id(const vdrive_t *vdrive, const uint8_t *hdr, uint8_t *out)
+{
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+        /* $NEWDIR: ID, space, DOS volume id */
+        out[0] = hdr[HD_VOL_ID];
+        out[1] = hdr[HD_VOL_ID + 1];
+        out[2] = 0xa0;
+        out[3] = hdr[HD_VOL_DOSID];
+        out[4] = 0xa0;
+        return;
+    }
+    memcpy(out, hdr + vdrive->bam_id, 5);
+}
+
+int vdrive_unformatted(vdrive_t *vdrive)
+{
+    switch (vdrive->image_format) {
+        case VDRIVE_IMAGE_FORMAT_8280:
+            return !vdrive_8280_formatted(vdrive, NULL);
+        case VDRIVE_IMAGE_FORMAT_HD:
+            return !vdrive_hd_formatted(vdrive, NULL);
+        default:
+            return 0;
+    }
+}
+
 /*
     check if a (track, sector) exists on the disk; loops over all sector
     numbers of a track use this to skip the gaps of the 8280 sector byte
@@ -503,6 +597,8 @@ struct disk_image_s *vdrive_get_image(vdrive_t *vdrive, unsigned int drive)
 
     return vdrive->images[drive];
 }
+
+static unsigned int hd_num_bams_image(const disk_image_t *image);
 
 int vdrive_attach_image(disk_image_t *image, unsigned int unit,
                         unsigned int drive, vdrive_t *vdrive)
@@ -628,6 +724,15 @@ int vdrive_attach_image(disk_image_t *image, unsigned int unit,
                 return -1;
             }
             haspt = 1;
+            break;
+        case DISK_IMAGE_TYPE_D61:
+        case DISK_IMAGE_TYPE_D62:
+        case DISK_IMAGE_TYPE_D68:
+            vdrive->image_format = VDRIVE_IMAGE_FORMAT_HD;
+            vdrive->num_tracks = image->tracks;
+            /* volume label plus the BAM blocks */
+            vdrive->bam_size = (1 + hd_num_bams_image(image)) * 0x100;
+            vdrive->current_offset = 0;
             break;
         case DISK_IMAGE_TYPE_D8280:
             vdrive->image_format = VDRIVE_IMAGE_FORMAT_8280;
@@ -844,6 +949,32 @@ void vdrive_set_disk_geometry(vdrive_t *vdrive)
                     vdrive->Header_Sector = 20;
                     vdrive->Dir_Track = i;
                     vdrive->Dir_Sector = 10;
+                }
+                /* drive has track 0 */
+                vdrive->Part_Start = 0;
+                break;
+            }
+        case VDRIVE_IMAGE_FORMAT_HD:
+            {
+                uint8_t tmp[256];
+
+                /* the volume label on track 0, sector 1 points to the
+                   directory and the BAM chain; it is also the header */
+                vdrive->bam_name = HD_VOL_NAME;
+                vdrive->bam_id = HD_VOL_ID;
+                vdrive->Header_Track = HD_VOL_TRACK;
+                vdrive->Header_Sector = HD_VOL_SECTOR;
+                if (vdrive_hd_formatted(vdrive, tmp)) {
+                    vdrive->Dir_Track = tmp[HD_VOL_DIR + 1];
+                    vdrive->Dir_Sector = tmp[HD_VOL_DIR];
+                    vdrive->Bam_Track = tmp[HD_VOL_BAM + 1];
+                    vdrive->Bam_Sector = tmp[HD_VOL_BAM];
+                } else {
+                    /* not formatted: use the layout of our format */
+                    vdrive->Dir_Track = HD_VOL_TRACK;
+                    vdrive->Dir_Sector = 3 + vdrive_hd_num_bams(vdrive);
+                    vdrive->Bam_Track = HD_VOL_TRACK;
+                    vdrive->Bam_Sector = 3;
                 }
                 /* drive has track 0 */
                 vdrive->Part_Start = 0;

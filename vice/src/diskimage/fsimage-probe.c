@@ -426,7 +426,7 @@ static int disk_image_check_for_d8280(disk_image_t *image)
     image->sectors = NUM_SIDES_8280 * 32;   /* sector byte range, side in bit 5 */
     image->max_half_tracks = 0;
 
-    disk_image_check_log(image, "D82 (8280)");
+    disk_image_check_log(image, "D8280");
     return 1;
 }
 

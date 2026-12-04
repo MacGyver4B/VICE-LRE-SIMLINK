@@ -565,6 +565,12 @@ static void drivecpu_jam(diskunit_context_t *drv)
         case DRIVE_TYPE_9000:
             dname = "  D9090/60";
             break;
+        case DRIVE_TYPE_8062:
+            dname = "  8061/8062";
+            break;
+        case DRIVE_TYPE_8070:
+            dname = "  8070";
+            break;
     }
 
     tmp = drive_jam(drv->mynumber, "%s (%u) CPU: JAM at $%04X  ", dname, drv->mynumber + 8, (unsigned int)reg_pc);

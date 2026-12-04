@@ -128,6 +128,7 @@ void ieee_drive_rom_probe(void)
     ieeerom_load_4040();
     ieeerom_load_1001();
     ieeerom_load_9000();
+    ieeerom_load_8280();
     ieeerom_load_8062();
     ieeerom_load_8070();
 }

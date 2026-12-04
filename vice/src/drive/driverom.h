@@ -51,6 +51,7 @@ struct snapshot_s;
 #define DRIVE_ROM1001_SIZE            0x4000 /* same as ROM8050 and ROM8250 !*/
 #define DRIVE_ROM9000_SIZE            0x4000
 #define DRIVE_ROM8062_SIZE            0x4000
+#define DRIVE_ROM8280_SIZE            0x4000
 #define DRIVE_ROM8070_SIZE            0x4000
 #define DRIVE_ROM2040_SIZE            0x2000
 #define DRIVE_ROM3040_SIZE            0x3000
@@ -86,6 +87,7 @@ int driverom_snapshot_read(struct snapshot_s *s, struct drive_s *drive);
 
 /* 90x0 Images have the low and high parts combined */
 #define DRIVE_ROM9000_NAME          "dos9000-300516+7-revC.bin"
+#define DRIVE_ROM8280_NAME          "dos8280-300542+3.bin"
 #define DRIVE_ROM8062_NAME          "dos8062-901488-01+02.bin"
 #define DRIVE_ROM8070_NAME          "dos8070-x03.bin"
 

@@ -165,10 +165,16 @@
 #define DRIVE_TYPE_9000     9000    /* DOS 3.0 hard drive */
 #define DRIVE_NAME_9000     "CBM D9090/60"
 
+#define DRIVE_TYPE_8062     8062    /* HD-DOS 8" floppy (8061/8062), D61/D62 */
+#define DRIVE_NAME_8062     "CBM 8061/8062"
+
+#define DRIVE_TYPE_8070     8070    /* HD-DOS 8" hard disk + 8" floppy, D68 + D61/D62 */
+#define DRIVE_NAME_8070     "CBM 8070"
+
 #define DRIVE_TYPE_CMDHD    4844    /* ASCII for HD */
 #define DRIVE_NAME_CMDHD    "CMD HD"
 
-#define DRIVE_TYPE_NUM    19
+#define DRIVE_TYPE_NUM    21
 
 /* max. half tracks */
 #define DRIVE_HALFTRACKS_1541   84

@@ -342,6 +342,11 @@ static uint8_t hd_do_job(hd806x_t *hd, unsigned int j, uint8_t job)
     if (img == NULL) {
         return RES_NOTRDY;
     }
+    /* track display in the UI: the cylinder of the job */
+    if (hd->unit->drives[d] != NULL) {
+        hd->unit->drives[d]->current_half_track = 2 * t;
+        hd->unit->drives[d]->side = 0;
+    }
     switch (job & 0xf0) {
         case JOB_READ:
             return hd_read(img, buf, t, s) < 0 ? RES_NOHDR : RES_OK;
@@ -1127,6 +1132,16 @@ void hd806x_reset(diskunit_context_t *unit)
     }
     hd->bus_pending = 0;
     if (hd806x_is_type(unit->type)) {
+        unsigned int d;
+
+        /* track display: the volume label and the first directory block
+           are on track 0 */
+        for (d = 0; d < 2; d++) {
+            if (unit->drives[d] != NULL) {
+                unit->drives[d]->current_half_track = 0;
+                unit->drives[d]->side = 0;
+            }
+        }
         viacore_reset(hd->via);
         /* release the lines */
         hd->o_nrfd = hd->o_ndac = hd->o_dav = hd->o_eoi = 0;

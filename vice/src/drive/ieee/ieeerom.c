@@ -49,6 +49,7 @@ static unsigned int rom3040_loaded = 0;
 static unsigned int rom4040_loaded = 0;
 static unsigned int rom1001_loaded = 0;
 static unsigned int rom9000_loaded = 0;
+static unsigned int rom8280_loaded = 0;
 static unsigned int rom8062_loaded = 0;
 static unsigned int rom8070_loaded = 0;
 
@@ -94,6 +95,13 @@ int ieeerom_load_9000(void)
     return driverom_probe("DosName9000", &rom9000_loaded,
             DRIVE_ROM9000_SIZE, DRIVE_ROM9000_SIZE, "D9090/9060",
             DRIVE_TYPE_9000, NULL);
+}
+
+int ieeerom_load_8280(void)
+{
+    return driverom_probe("DosName8280", &rom8280_loaded,
+            DRIVE_ROM8280_SIZE, DRIVE_ROM8280_SIZE, "8280",
+            DRIVE_TYPE_8280, NULL);
 }
 
 int ieeerom_load_8062(void)
@@ -170,6 +178,12 @@ void ieeerom_setup_image(diskunit_context_t *unit)
                     memcpy(&(unit->rom[0x4000]), unit->rom,
                         DRIVE_ROM9000_SIZE);
                     break;
+                case DRIVE_TYPE_8280:
+                    driverom_load("DosName8280", unit->rom, &rom8280_loaded,
+                        DRIVE_ROM8280_SIZE, DRIVE_ROM8280_SIZE, "8280",
+                        DRIVE_TYPE_8280, NULL);
+                    memcpy(&(unit->rom[0x4000]), unit->rom, DRIVE_ROM8280_SIZE);
+                    break;
                 case DRIVE_TYPE_8062:
                     driverom_load("DosName8062", unit->rom, &rom8062_loaded,
                         DRIVE_ROM8062_SIZE, DRIVE_ROM8062_SIZE, "8061/8062",
@@ -232,6 +246,11 @@ int ieeerom_check_loaded(unsigned int type)
                 return -1;
             }
             break;
+        case DRIVE_TYPE_8280:
+            if (rom8280_loaded < 1 && drive_rom_loaded) {
+                return -1;
+            }
+            break;
         case DRIVE_TYPE_8062:
             if (rom8062_loaded < 1 && drive_rom_loaded) {
                 return -1;
@@ -245,7 +264,7 @@ int ieeerom_check_loaded(unsigned int type)
         case DRIVE_TYPE_ANY:
             if ((!rom2031_loaded && !rom2040_loaded && !rom3040_loaded
                  && !rom4040_loaded && !rom1001_loaded && !rom9000_loaded
-                 && !rom8062_loaded && !rom8070_loaded)
+                 && !rom8062_loaded && !rom8070_loaded && !rom8280_loaded)
                  && drive_rom_loaded) {
                 return -1;
             }

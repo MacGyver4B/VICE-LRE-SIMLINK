@@ -51,6 +51,7 @@ static char *dos_rom_name_2040 = NULL;
 static char *dos_rom_name_3040 = NULL;
 static char *dos_rom_name_4040 = NULL;
 static char *dos_rom_name_9000 = NULL;
+static char *dos_rom_name_8280 = NULL;
 static char *dos_rom_name_8062 = NULL;
 static char *dos_rom_name_8070 = NULL;
 
@@ -177,6 +178,21 @@ static int set_dos_rom_name_9000(const char *val, void *param)
     return ieeerom_load_9000();
 }
 
+static int set_dos_rom_name_8280(const char *val, void *param)
+{
+    int reload = ((val != NULL) && (dos_rom_name_8280 != NULL));
+
+    if (util_string_set(&dos_rom_name_8280, val)) {
+        return 0;
+    }
+
+    if (reload) {
+        return driverom_reload(DRIVE_TYPE_8280);
+    }
+
+    return ieeerom_load_8280();
+}
+
 static int set_dos_rom_name_8062(const char *val, void *param)
 {
     int reload = ((val != NULL) && (dos_rom_name_8062 != NULL));
@@ -248,6 +264,8 @@ static const resource_string_t resources_string[] = {
       &fdc_rom_name_4040, set_fdc_rom_name_4040, NULL },
     { "DosName9000", DRIVE_ROM9000_NAME, RES_EVENT_NO, NULL,
       &dos_rom_name_9000, set_dos_rom_name_9000, NULL },
+    { "DosName8280", DRIVE_ROM8280_NAME, RES_EVENT_NO, NULL,
+      &dos_rom_name_8280, set_dos_rom_name_8280, NULL },
     { "DosName8062", DRIVE_ROM8062_NAME, RES_EVENT_NO, NULL,
       &dos_rom_name_8062, set_dos_rom_name_8062, NULL },
     { "DosName8070", DRIVE_ROM8070_NAME, RES_EVENT_NO, NULL,
@@ -274,6 +292,7 @@ void ieee_resources_shutdown(void)
     lib_free(dos_rom_name_3040);
     lib_free(dos_rom_name_4040);
     lib_free(dos_rom_name_9000);
+    lib_free(dos_rom_name_8280);
     lib_free(dos_rom_name_8062);
     lib_free(dos_rom_name_8070);
 }

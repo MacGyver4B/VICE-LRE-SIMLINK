@@ -404,6 +404,7 @@ static const char *disk_image_type(const disk_image_t *image)
     switch (image->type) {
         case DISK_IMAGE_TYPE_D80: return "D80";
         case DISK_IMAGE_TYPE_D82: return "D82";
+        case DISK_IMAGE_TYPE_D8280: return "D82";
         case DISK_IMAGE_TYPE_D64: return "D64";
         case DISK_IMAGE_TYPE_D67: return "D67";
         case DISK_IMAGE_TYPE_G64: return "G64";
@@ -419,10 +420,47 @@ static const char *disk_image_type(const disk_image_t *image)
         case DISK_IMAGE_TYPE_D4M: return "D4M";
         case DISK_IMAGE_TYPE_DHD: return "DHD";
         case DISK_IMAGE_TYPE_D90: return "D90";
+        case DISK_IMAGE_TYPE_D61: return "D61";
+        case DISK_IMAGE_TYPE_D62: return "D62";
+        case DISK_IMAGE_TYPE_D68: return "D68";
         default: return NULL;
     }
 }
 
+
+/* HD-DOS geometry.  The 8061/8062 floppy has 19 hardware zones (table in
+   the DOS ROM at $CCB4/$CCC7, source HDROMTBL), the 8070 hard disk a fixed
+   32 sectors per track and surface. */
+static const uint8_t hddos_zone_last[19] = {
+    7, 14, 19, 25, 29, 34, 38, 43, 46, 50, 53, 57, 60, 65, 68, 70, 73, 75, 255
+};
+static const uint8_t hddos_zone_sectors[19] = {
+    50, 49, 47, 45, 44, 42, 41, 40, 38, 37, 36, 35, 34, 33, 32, 31, 30, 30, 29
+};
+
+int disk_image_is_hddos(unsigned int type)
+{
+    return type == DISK_IMAGE_TYPE_D61 || type == DISK_IMAGE_TYPE_D62
+        || type == DISK_IMAGE_TYPE_D68;
+}
+
+/* sectors per track and surface */
+unsigned int disk_image_hddos_sectors(unsigned int type, unsigned int track)
+{
+    unsigned int z;
+
+    if (type == DISK_IMAGE_TYPE_D68) {
+        return HD_DISK_SECTORS;
+    }
+    for (z = 0; track > hddos_zone_last[z]; z++) {
+    }
+    return hddos_zone_sectors[z];
+}
+
+unsigned int disk_image_hddos_heads(const disk_image_t *image)
+{
+    return (image->sectors >> 6) ? (image->sectors >> 6) : 1;
+}
 
 /** \brief  Log attachment of disk image
  *

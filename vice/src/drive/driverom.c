@@ -439,6 +439,9 @@ int driverom_snapshot_write(snapshot_t *s, const drive_t *drive)
             len = DRIVE_ROM1001_SIZE;
             break;
         case DRIVE_TYPE_9000:
+        case DRIVE_TYPE_8280:
+        case DRIVE_TYPE_8062:
+        case DRIVE_TYPE_8070:
             base = &(unit->rom[0x4000]);
             len = DRIVE_ROM9000_SIZE;
             break;
@@ -551,6 +554,9 @@ int driverom_snapshot_read(snapshot_t *s, drive_t *drive)
             len = DRIVE_ROM1001_SIZE;
             break;
         case DRIVE_TYPE_9000:
+        case DRIVE_TYPE_8280:
+        case DRIVE_TYPE_8062:
+        case DRIVE_TYPE_8070:
             base = &(unit->rom[0x4000]);
             len = DRIVE_ROM9000_SIZE;
             break;

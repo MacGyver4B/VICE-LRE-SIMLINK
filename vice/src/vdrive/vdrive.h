@@ -51,7 +51,9 @@
 #define VDRIVE_IMAGE_FORMAT_NP   6
 #define VDRIVE_IMAGE_FORMAT_SYS  7
 #define VDRIVE_IMAGE_FORMAT_9000 8
+#define VDRIVE_IMAGE_FORMAT_8280 9 /* Dual Disk Drive, 8" IBM 2D, DOS 3.0 */
 #define VDRIVE_IMAGE_FORMAT_NONE 10
+#define VDRIVE_IMAGE_FORMAT_HD   11 /* HD-DOS: 8061/8062 (D61/D62), 8070 hard disk (D68) */
 
 #define BUFFER_NOT_IN_USE      0
 #define BUFFER_DIRECTORY_READ  1
@@ -239,6 +241,39 @@ void vdrive_close_all_channels(vdrive_t *vdrive);
 void vdrive_close_all_channels_partition(vdrive_t *vdrive, int part);
 int vdrive_get_max_sectors(vdrive_t *vdrive, unsigned int track);
 int vdrive_get_max_sectors_per_head(vdrive_t *vdrive, unsigned int track);
+int vdrive_get_sector_stride(vdrive_t *vdrive, unsigned int track);
+int vdrive_sector_valid(vdrive_t *vdrive, unsigned int track, unsigned int sector);
+int vdrive_8280_formatted(vdrive_t *vdrive, uint8_t *param);
+
+/* Block chain links.  All CBM DOS versions store the link to the next block
+   in bytes 0/1 of a block as track, sector and mark the end with track 0
+   (byte 1 = last byte used).  HD-DOS (8061/8062, 8070) stores sector, track
+   and marks the end with sector $FF, because track 0 holds data there.
+   Code that follows or builds a chain uses these functions. */
+int vdrive_link_get(const vdrive_t *vdrive, const uint8_t *buf,
+                    unsigned int *track, unsigned int *sector);
+int vdrive_link_is_end(const vdrive_t *vdrive, const uint8_t *buf);
+unsigned int vdrive_link_last(const vdrive_t *vdrive, const uint8_t *buf);
+void vdrive_link_set(const vdrive_t *vdrive, uint8_t *buf,
+                     unsigned int track, unsigned int sector);
+void vdrive_link_set_end(const vdrive_t *vdrive, uint8_t *buf, unsigned int last);
+/* value of a track/sector variable that means "no block yet"; track 0 for
+   CBM DOS, but track 0 is a valid data track on HD-DOS */
+unsigned int vdrive_no_track(const vdrive_t *vdrive);
+
+/* HD-DOS helpers */
+unsigned int vdrive_hd_heads(const vdrive_t *vdrive);
+unsigned int vdrive_hd_bam_bytes(const vdrive_t *vdrive);
+unsigned int vdrive_hd_tracks_per_bam(const vdrive_t *vdrive);
+unsigned int vdrive_hd_num_bams(const vdrive_t *vdrive);
+int vdrive_hd_formatted(vdrive_t *vdrive, uint8_t *vol);
+/* 1 if the disk of a format with a self describing system block (8280
+   parameter block, HD-DOS volume label) is not formatted; such disks
+   report 74 DRIVE NOT READY for everything but formatting */
+int vdrive_unformatted(vdrive_t *vdrive);
+/* the 5 characters after the disk name in the directory header (ID, space,
+   DOS type) taken from the header block hdr */
+void vdrive_get_header_id(const vdrive_t *vdrive, const uint8_t *hdr, uint8_t *out);
 void vdrive_get_last_read(vdrive_t *vdrive, unsigned int *track, unsigned int *sector, uint8_t **buffer, int num);
 void vdrive_set_last_read(vdrive_t *vdrive, unsigned int track, unsigned int sector, uint8_t *buffer);
 int vdrive_get_last_read_ptr(void);

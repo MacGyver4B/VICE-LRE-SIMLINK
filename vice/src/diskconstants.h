@@ -184,6 +184,39 @@
 #define HDR_NAME_8280          6
 #define HDR_ID_8280            24
 
+/* HD-DOS (8061/8062 floppy, 8070 hard disk).  The sector byte carries the
+   head in bits 6-7 and the sector (from 0) in bits 0-5.  Links are stored
+   as sector, track; a chain ends with sector $FF.  Only the volume label is
+   at a fixed place (0/1); it points to directory, BAM chain and bad sector
+   list. */
+#define HD_VOL_TRACK           0
+#define HD_VOL_SECTOR          1
+#define HD_VOL_TYPE            2        /* special sector type, 1 = volume label */
+#define HD_VOL_NAME            3        /* 16 bytes */
+#define HD_VOL_ID              19       /* 2 bytes, user volume id */
+#define HD_VOL_DOSID           21       /* 1 byte, DOS volume id (ASCII) */
+#define HD_VOL_DIR             22       /* first directory sector (S, T) */
+#define HD_VOL_BAM             24       /* first BAM (S, T) */
+#define HD_VOL_BSL             26       /* first bad sector list (S, T) */
+#define HD_VOL_FLAG            28       /* bit 0: validate in progress */
+#define HD_VOL_OPTIONS         29       /* bits 0-2: number of surfaces */
+#define HD_BAM_TYPE            2        /* BAM number, 2..n */
+#define HD_BAM_NEXT            3        /* next BAM (S, T), sector $FF = end */
+#define HD_BAM_ZONE            5        /* BAM index, bit 7 = modified */
+#define HD_BAM_CYL             6        /* first cylinder */
+#define HD_BAM_LCYL            7        /* last cylinder */
+#define HD_BAM_NSEC            8        /* bits per surface and cylinder */
+#define HD_BAM_NBI             9        /* unused bits */
+#define HD_BAM_NBY             10       /* unused bytes */
+#define HD_BAM_LRC             11       /* 16 bit sum of bytes 13-255 */
+#define HD_BAM_BIT1            13       /* first bitmap byte, bit 7 = sector 0 */
+#define HD_BSL_TYPE            2        /* $40 + n */
+#define HD_BSL_NEXT            3        /* next BSL (S, T) */
+#define HD_BSL_FIRST           6        /* bad sector addresses (S, T) up to sector $FF */
+#define HD_FLOPPY_TRACKS       77
+#define HD_DISK_CYLINDERS      256
+#define HD_DISK_SECTORS        32
+
 #define MAX_TRACKS_9000        152      /* for now */
 #define BAM_NAME_9000          6
 #define BAM_ID_9000            24

@@ -58,6 +58,9 @@
  * $VICERES DosName3040             -vsid
  * $VICERES DosName4040             -vsid
  * $VICERES DosName9000             -vsid
+ * $VICERES DosName8280             -vsid
+ * $VICERES DosName8062             -vsid
+ * $VICERES DosName8070             -vsid
  * $VICERES DosNameCMDHD            x64 x64sc x64dtv xscpu64 x128 xplus4 xvic
  * $VICERES DosName1001             -vsid
  * $VICERES DosName2000             x64 x64sc x64dtv xscpu64 x128 xplus4 xvic
@@ -238,6 +241,9 @@ static const drive_rom_t drive_rom_list[] = {
     { DRIVE_TYPE_8050,      DRIVE_NAME_8050,    NULL },
     { DRIVE_TYPE_8250,      DRIVE_NAME_8250,    NULL },
     { DRIVE_TYPE_9000,      DRIVE_NAME_9000,    "DosName9000" },
+    { DRIVE_TYPE_8280,      DRIVE_NAME_8280,    "DosName8280" },
+    { DRIVE_TYPE_8062,      DRIVE_NAME_8062,    "DosName8062" },
+    { DRIVE_TYPE_8070,      DRIVE_NAME_8070,    "DosName8070" },
     { DRIVE_TYPE_CMDHD,     DRIVE_NAME_CMDHD,   "DosNameCMDHD" }
 };
 

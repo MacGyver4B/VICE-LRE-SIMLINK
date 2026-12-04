@@ -186,7 +186,29 @@ static void on_disk_image_type_changed(GtkComboBox *combo, gpointer data)
  */
 static gboolean attempt_to_set_drive_type(void)
 {
-    if (resources_set_int_sprintf("Drive%dType", image_type, unit_number) < 0) {
+    int type = image_type;
+    int current = 0;
+
+    resources_get_int_sprintf("Drive%dType", &current, unit_number);
+    switch (image_type) {
+        case DISK_IMAGE_TYPE_D61:
+        case DISK_IMAGE_TYPE_D62:
+            /* an 8070 takes them as its floppy, otherwise an 8061/8062 */
+            if (current == DRIVE_TYPE_8070 || current == DRIVE_TYPE_8062) {
+                return TRUE;
+            }
+            type = DRIVE_TYPE_8062;
+            break;
+        case DISK_IMAGE_TYPE_D68:
+            type = DRIVE_TYPE_8070;
+            break;
+        default:
+            break;
+    }
+    if (type == current) {
+        return TRUE;
+    }
+    if (resources_set_int_sprintf("Drive%dType", type, unit_number) < 0) {
         return FALSE;
     }
     return TRUE;

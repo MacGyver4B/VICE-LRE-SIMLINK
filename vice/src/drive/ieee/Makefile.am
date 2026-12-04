@@ -21,6 +21,8 @@ libdriveieee_a_SOURCES = \
 	fdc.h \
 	fdclle.c \
 	fdclle.h \
+	hd806x.c \
+	hd806x.h \
 	ieee-cmdline-options.c \
 	ieee-cmdline-options.h \
 	ieee-resources.c \

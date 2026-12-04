@@ -174,6 +174,7 @@ static drive_type_info_t drive_type_info_list[] = {
     { DRIVE_NAME_8050, DRIVE_TYPE_8050 },
     { DRIVE_NAME_8250, DRIVE_TYPE_8250 },
     { DRIVE_NAME_9000, DRIVE_TYPE_9000 },
+    { DRIVE_NAME_8280, DRIVE_TYPE_8280 },
     { DRIVE_NAME_8062, DRIVE_TYPE_8062 },
     { DRIVE_NAME_8070, DRIVE_TYPE_8070 },
     { NULL, -1 }

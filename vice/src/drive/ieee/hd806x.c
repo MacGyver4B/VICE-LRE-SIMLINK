@@ -85,6 +85,9 @@ typedef struct pia6520_s {
     uint8_t orb, ddrb, crb;
 } pia6520_t;
 
+#define HD_MAX_JOBS 64          /* job queue entries (the 8070 ROM has 34) */
+#define HD_JOB_TIME 2000        /* drive cycles until a job reports back */
+
 typedef struct hd806x_s {
     diskunit_context_t *unit;
     via_context_t *via;
@@ -113,6 +116,12 @@ typedef struct hd806x_s {
     /* activity LED per drive: green while reading, red while writing; a job
        takes no time at job level, so the LED stays on for LED_HOLD cycles */
     CLOCK led_until[2];
+    /* a job's result is reported HD_JOB_TIME cycles after it was done, as
+       the drive would need some time; with no time at all an ATN of the
+       PET hits the DOS at a moment it never sees on a real drive, and a
+       byte of a directory listing went missing on a change of drives */
+    CLOCK job_until[HD_MAX_JOBS];
+    uint8_t job_res[HD_MAX_JOBS];
     alarm_t *led_alarm;         /* switches the LEDs off */
 } hd806x_t;
 
@@ -129,6 +138,7 @@ static hd806x_t *hd_ctx[NUM_DISK_UNITS];
 static disk_image_t *hd_img[NUM_DISK_UNITS][2];
 static int hd_changed[NUM_DISK_UNITS][2];
 static int hd806x_debug = -1;
+static long hd_job_delay = HD_JOB_TIME; /* HD806X_JOBDELAY=<cycles> overrides it */
 
 static void hd_update(hd806x_t *hd);
 static void hd_led_job(hd806x_t *hd, unsigned int d, int kind);
@@ -487,6 +497,28 @@ static void hd_run_jobs(hd806x_t *hd)
     for (j = 0; j < hd->njobs; j++) {
         uint8_t job = ram[hd->jobs + j];
 
+        if (!(job & 0x80) && j < HD_MAX_JOBS) {
+            hd->job_until[j] = 0;       /* taken back or done */
+        }
+        if ((job & 0x80) && hd_job_delay > 0 && j < HD_MAX_JOBS) {
+            CLOCK now = *(hd->unit->clk_ptr);
+            if (hd->job_until[j] == 0) {
+                hd->job_res[j] = hd_do_job(hd, j, job);
+                hd->job_until[j] = now + (CLOCK)hd_job_delay;
+                continue;
+            }
+            if (now < hd->job_until[j]) {
+                continue;
+            }
+            hd->job_until[j] = 0;
+            ram[hd->jobs + j] = hd->job_res[j];
+            if (hd806x_debug) {
+                log_message(hd_log, "job %u: $%02x t=%u s=$%02x -> $%02x",
+                            j, job, ram[hd->hdrs + j * 2], ram[hd->hdrs + j * 2 + 1],
+                            ram[hd->jobs + j]);
+            }
+            continue;
+        }
         if (job & 0x80) {
             ram[hd->jobs + j] = hd_do_job(hd, j, job);
             if (hd806x_debug) {
@@ -726,8 +758,8 @@ static void hd_update(hd806x_t *hd)
         }
 
         if (hd806x_debug && (nrfd != hd->o_nrfd || ndac != hd->o_ndac || dav != hd->o_dav)) {
-            log_message(hd_log, "pc=%04x atn=%d ack=%d nrfd=%d ndac=%d dav=%d eoi=%d bus=%02x | in dav=%d ndac=%d nrfd=%d orb=%02x pcr=%02x ifr=%02x ier=%02x cra=%02x",
-                        (unsigned int)unit->cpu->cpu_regs.pc, atn, atnack, nrfd, ndac, dav, eoi, bus,
+            log_message(hd_log, "clk=%lu pc=%04x atn=%d ack=%d nrfd=%d ndac=%d dav=%d eoi=%d bus=%02x | in dav=%d ndac=%d nrfd=%d orb=%02x pcr=%02x ifr=%02x ier=%02x cra=%02x",
+                        (unsigned long)*(unit->clk_ptr), (unsigned int)unit->cpu->cpu_regs.pc, atn, atnack, nrfd, ndac, dav, eoi, bus,
                         parallel_dav != 0, parallel_ndac != 0, parallel_nrfd != 0, orb, via->via[VIA_PCR], (unsigned int)via->ifr, (unsigned int)via->ier, hd->dr.cra);
         }
         if (nrfd != hd->o_nrfd) {
@@ -1132,6 +1164,9 @@ void hd806x_setup_context(diskunit_context_t *unit)
     }
     if (hd806x_debug < 0) {
         hd806x_debug = getenv("HD806X_DEBUG") != NULL;
+        if (getenv("HD806X_JOBDELAY") != NULL) {
+            hd_job_delay = atol(getenv("HD806X_JOBDELAY"));
+        }
     }
     hd = lib_calloc(1, sizeof(hd806x_t));
     hd->unit = unit;
@@ -1199,6 +1234,7 @@ void hd806x_reset(diskunit_context_t *unit)
         return;
     }
     memset(&hd->dr, 0, sizeof(hd->dr));
+    memset(hd->job_until, 0, sizeof(hd->job_until));
     memset(&hd->pd, 0, sizeof(hd->pd));
     hd->busy = hd->again = 0;
     hd->s_atn = parallel_atn != 0;

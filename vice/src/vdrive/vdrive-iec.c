@@ -133,7 +133,7 @@ static int iec_open_read_sequential(vdrive_t *vdrive, unsigned int secondary, un
     p->blocks_read = 0;
 
     status = vdrive_read_sector(vdrive, p->buffer, track, sector);
-    p->length = p->buffer[0] ? 0 : p->buffer[1];
+    p->length = vdrive_link_last(vdrive, p->buffer);
 
     vdrive_set_last_read(vdrive, track, sector, p->buffer);
 
@@ -273,10 +273,12 @@ static int iec_open_write(vdrive_t *vdrive, unsigned int secondary,
             p->needsupdate = 1;
 
             /* find a new track and sector when writing */
-            p->track = p->sector = 0;
+            p->track = vdrive_no_track(vdrive);
+            p->sector = 0;
         } else {
             if (p->readmode == CBMDOS_FAM_APPEND) {
                 unsigned int blocks = 0;
+                int more;
 
                 /* append mode */
                 /* allocate buffers */
@@ -304,7 +306,9 @@ static int iec_open_write(vdrive_t *vdrive, unsigned int secondary,
                 slot[SLOT_NR_BLOCKS + 1] = 255;
 
                 /* scan to the end of the file */
-                while (track) {
+                p->track = vdrive_no_track(vdrive);
+                more = (track != vdrive_no_track(vdrive));
+                while (more) {
                     p->track = track;
                     p->sector = sector;
                     if (++blocks > VDRIVE_MAX_CHAIN_BLOCKS
@@ -316,8 +320,7 @@ static int iec_open_write(vdrive_t *vdrive, unsigned int secondary,
                         return SERIAL_ERROR;
                     }
                     /* setup next link */
-                    track = p->buffer[0];
-                    sector = p->buffer[1];
+                    more = vdrive_link_get(vdrive, p->buffer, &track, &sector);
 
                     /* Increment block count. */
                     if (!(++slot[SLOT_NR_BLOCKS])) {
@@ -325,7 +328,7 @@ static int iec_open_write(vdrive_t *vdrive, unsigned int secondary,
                     }
                 }
                 /* compensate if the dir link is 0 (rare possibility) */
-                if (!p->track) {
+                if (p->track == vdrive_no_track(vdrive)) {
                     /* Our loop didn't even execute once, set the block
                        size to 0 */
                     slot[SLOT_NR_BLOCKS] = 0;
@@ -397,7 +400,8 @@ static int iec_open_write(vdrive_t *vdrive, unsigned int secondary,
 #if 1
         if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_NP) {
         /* find a new track and sector when writing */
-        p->track = p->sector = 0;
+        p->track = vdrive_no_track(vdrive);
+        p->sector = 0;
         }
 #endif
     }
@@ -770,7 +774,7 @@ static int iec_write_sequential(vdrive_t *vdrive, bufferinfo_t *bi, int length)
     /*
      * First block of a file ?
      */
-    if (bi->track == 0) {
+    if (bi->track == vdrive_no_track(vdrive)) {
         /* allocate the first sector */
         s_new = 0;
         retval = vdrive_bam_alloc_first_free_sector(vdrive, &t_new, &s_new);
@@ -823,8 +827,7 @@ static int iec_write_sequential(vdrive_t *vdrive, bufferinfo_t *bi, int length)
 /*            vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0); */
             return -1;
         }
-        buf[0] = t_new;
-        buf[1] = s_new;
+        vdrive_link_set(vdrive, buf, t_new, s_new);
 
         vdrive_write_sector(vdrive, buf, bi->track, bi->sector);
 
@@ -834,8 +837,7 @@ static int iec_write_sequential(vdrive_t *vdrive, bufferinfo_t *bi, int length)
         /*
          * Write last block
          */
-        buf[0] = 0;
-        buf[1] = length - 1;
+        vdrive_link_set_end(vdrive, buf, length - 1);
 
         vdrive_write_sector(vdrive, buf, bi->track, bi->sector);
     }
@@ -852,6 +854,7 @@ static int iec_close_sequential(vdrive_t *vdrive, unsigned int secondary)
 {
     bufferinfo_t *p = &(vdrive->buffers[secondary]);
     unsigned int track = 0, sector = 0;
+    int replaced = 0;
 
     if (p->readmode & (CBMDOS_FAM_WRITE | CBMDOS_FAM_APPEND)) {
         /*
@@ -879,6 +882,8 @@ static int iec_close_sequential(vdrive_t *vdrive, unsigned int secondary)
             /* remember the original track and sector */
             track = p->slot[SLOT_FIRST_TRACK];
             sector = p->slot[SLOT_FIRST_SECTOR];
+            /* track 0 is a valid start on HD-DOS */
+            replaced = (track != 0) || (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD);
             /* move over the replacement track and sector */
             p->slot[SLOT_FIRST_TRACK] = p->slot[SLOT_REPLACE_TRACK];
             p->slot[SLOT_FIRST_SECTOR] = p->slot[SLOT_REPLACE_SECTOR];
@@ -896,7 +901,7 @@ static int iec_close_sequential(vdrive_t *vdrive, unsigned int secondary)
         vdrive_iec_update_dirent(vdrive, secondary);
 
         /* if we have a track and sector saved */
-        if (track) {
+        if (replaced) {
             /* remove the original file */
             vdrive_dir_free_chain(vdrive, track, sector);
         }
@@ -999,11 +1004,10 @@ static int iec_read_sequential(vdrive_t *vdrive, uint8_t *data,
                 return SERIAL_EOF;
             }
 
-            track = (unsigned int)p->buffer[0];
-            sector = (unsigned int)p->buffer[1];
+            vdrive_link_get(vdrive, p->buffer, &track, &sector);
 
             status = vdrive_read_sector(vdrive, p->buffer, track, sector);
-            p->length = p->buffer[0] ? 0 : p->buffer[1];
+            p->length = vdrive_link_last(vdrive, p->buffer);
             vdrive_set_last_read(vdrive, track, sector, p->buffer);
 
             if (status == 0) {

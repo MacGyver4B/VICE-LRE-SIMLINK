@@ -115,8 +115,11 @@ static unsigned int vdrive_dir_name_match(uint8_t *slot, uint8_t *nslot, int len
 void vdrive_dir_free_chain(vdrive_t *vdrive, int t, int s)
 {
     uint8_t buf[256];
+    unsigned int nt, ns;
+    int more = (t != (int)vdrive_no_track(vdrive))
+               && (t != 0 || vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD);
 
-    while (t) {
+    while (more) {
         /* Check for illegal track or sector.  */
         if (disk_image_check_sector(vdrive->image, t, s) < 0) {
             break;
@@ -130,8 +133,9 @@ void vdrive_dir_free_chain(vdrive_t *vdrive, int t, int s)
         /* FIXME: This seems to be redundant.  AB19981124  */
         vdrive_bam_free_sector(vdrive, t, s);
         vdrive_read_sector(vdrive, buf, t, s);
-        t = (int)buf[0];
-        s = (int)buf[1];
+        more = vdrive_link_get(vdrive, buf, &nt, &ns);
+        t = (int)nt;
+        s = (int)ns;
     }
 }
 
@@ -145,8 +149,7 @@ static uint8_t *find_next_directory_sector(vdrive_dir_context_t *dir,
     vdrive_t *vdrive = dir->vdrive;
 
     if (vdrive_bam_allocate_sector(vdrive, track, sector)) {
-        dir->buffer[0] = track;
-        dir->buffer[1] = sector;
+        vdrive_link_set(vdrive, dir->buffer, track, sector);
         vdrive_write_sector(vdrive, dir->buffer, dir->track, dir->sector);
 #ifdef DEBUG_DRIVE
         log_debug(LOG_DEFAULT, "Found (%u %u) TR = %u SE = %u.",
@@ -154,7 +157,7 @@ static uint8_t *find_next_directory_sector(vdrive_dir_context_t *dir,
 #endif
         dir->slot = 0;
         memset(dir->buffer, 0, 256);
-        dir->buffer[1] = 0xff;
+        vdrive_link_set_end(vdrive, dir->buffer, 0xff);
         dir->track = track;
         dir->sector = sector;
         return dir->buffer;
@@ -240,8 +243,7 @@ void vdrive_dir_find_first_slot(vdrive_t *vdrive, const uint8_t *name,
 
     /* old drives may have needed this, but NP's keep their info correct */
     if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_NP) {
-        dir->buffer[0] = vdrive->Dir_Track;
-        dir->buffer[1] = vdrive->Dir_Sector;
+        vdrive_link_set(vdrive, dir->buffer, vdrive->Dir_Track, vdrive->Dir_Sector);
     }
 #ifdef DEBUG_DRIVE
     log_debug(LOG_DEFAULT, "DIR: vdrive_dir_find_first_slot (curr t:%u/s:%u dir t:%u/s:%u)",
@@ -292,7 +294,7 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
             int status;
 
             /* end of current directory? */
-            if (dir->buffer[0] == 0) {
+            if (vdrive_link_is_end(vdrive, dir->buffer)) {
                 break;
             }
 
@@ -303,8 +305,7 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
             }
 
             dir->slot = 0;
-            dir->track = (unsigned int)dir->buffer[0];
-            dir->sector = (unsigned int)dir->buffer[1];
+            vdrive_link_get(vdrive, dir->buffer, &dir->track, &dir->sector);
 
             status = vdrive_read_sector(vdrive, dir->buffer, dir->track, dir->sector);
             if (status != 0) {
@@ -669,8 +670,7 @@ int vdrive_dir_first_directory(vdrive_t *vdrive,
 
         /* old drives may have needed this, but NP's keep their info correct */
         if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_NP) {
-            p->dir.buffer[0] = vdrive->Dir_Track;
-            p->dir.buffer[1] = vdrive->Dir_Sector;
+            vdrive_link_set(vdrive, p->dir.buffer, vdrive->Dir_Track, vdrive->Dir_Sector);
         }
 
         /* no start address here */

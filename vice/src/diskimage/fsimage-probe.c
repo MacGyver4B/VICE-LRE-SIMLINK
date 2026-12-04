@@ -408,6 +408,28 @@ static int disk_image_check_for_d82(disk_image_t *image)
     return 1;
 }
 
+/* CBM 8280: a .d82 file with 77 tracks x 2 sides x 26 sectors.  The size
+   alone tells it apart from a 8250 D82.  Whether the disk is formatted is
+   checked when the drive reads the parameter block (track 0, sector 1). */
+static int disk_image_check_for_d8280(disk_image_t *image)
+{
+    fsimage_t *fsimage;
+
+    fsimage = image->media.fsimage;
+
+    if (archdep_file_size(fsimage->fd) != D8280_FILE_SIZE) {
+        return 0;
+    }
+
+    image->type = DISK_IMAGE_TYPE_D8280;
+    image->tracks = NUM_TRACKS_8280;        /* highest track, starts at 0 */
+    image->sectors = NUM_SIDES_8280 * 32;   /* sector byte range, side in bit 5 */
+    image->max_half_tracks = 0;
+
+    disk_image_check_log(image, "D82 (8280)");
+    return 1;
+}
+
 #ifdef HAVE_X64_IMAGE
 static int disk_image_check_for_x64(disk_image_t *image)
 {
@@ -817,6 +839,9 @@ int fsimage_probe(disk_image_t *image)
         return 0;
     }
     if (disk_image_check_for_d82(image)) {
+        return 0;
+    }
+    if (disk_image_check_for_d8280(image)) {
         return 0;
     }
     if (disk_image_check_for_p64(image)) {

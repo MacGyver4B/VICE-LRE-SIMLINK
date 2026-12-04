@@ -703,11 +703,46 @@ static int attach_disk_image(disk_image_t *oldimage, vdrive_t *vdrive,
 
 /* ------------------------------------------------------------------------- */
 
+/* CBM 8070: the hard disk (D68) is always drive 0, the floppy (D61/D62)
+   always drive 1, whatever drive the user chose; the image size tells.
+   Returns the drive to use. */
+static unsigned int drive_for_8070(unsigned int unit, unsigned int drive,
+                                   const char *filename)
+{
+    int type = 0;
+    FILE *f;
+    off_t size;
+
+    if (resources_get_int_sprintf("Drive%uType", &type, unit) < 0
+        || type != DRIVE_TYPE_8070 || filename == NULL) {
+        return drive;
+    }
+    f = fopen(filename, "rb");
+    if (f == NULL) {
+        return drive;
+    }
+    size = archdep_file_size(f);
+    fclose(f);
+    if (size == D61_FILE_SIZE || size == D62_FILE_SIZE) {
+        drive = 1;
+    } else if (size > 0 && size % D68_FILE_SIZE_1 == 0
+               && size <= 4 * D68_FILE_SIZE_1) {
+        drive = 0;          /* D68: 2 MB per surface, 1-4 surfaces */
+    }
+    return drive;
+}
+
 static int file_system_attach_disk_internal(unsigned int unit, unsigned int drive,
                                             const char *filename)
 {
     vdrive_t *vdrive;
     disk_image_t *image;
+    unsigned int wanted = drive;
+
+    drive = drive_for_8070(unit, drive, filename);
+    if (drive != wanted) {
+        log_message(attach_log, "8070: image goes to drive %u (hard disk 0, floppy 1)", drive);
+    }
 
     vdrive = file_system_get_vdrive(unit);
     image = vdrive_get_image(vdrive, drive);

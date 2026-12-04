@@ -41,5 +41,7 @@ int ieeerom_load_2040(void);
 int ieeerom_load_3040(void);
 int ieeerom_load_4040(void);
 int ieeerom_load_9000(void);
+int ieeerom_load_8062(void);
+int ieeerom_load_8070(void);
 
 #endif

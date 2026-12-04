@@ -478,16 +478,24 @@ void drive_enable_update_ui(diskunit_context_t *drv)
     for (i = 0; i < NUM_DISK_UNITS; i++) {
         unsigned int the_drive;
         diskunit_context_t *unit = diskunit_context[i];
-        /* TODO: drive 1 */
-        drive_t *drive = unit->drives[0];
+        unsigned int d;
 
         the_drive = 1 << i;
 
         if (unit->enable) {
             enabled_units |= the_drive;
-            drive->old_led_status = -1;
-            drive->old_half_track = -1;
-            drive->old_side = -1;
+            /* force a refresh of LED and track display, also of the second
+               drive of a dual drive (else its placeholder stays until its
+               track differs from 0) */
+            for (d = 0; d < 2; d++) {
+                drive_t *drive = unit->drives[d];
+
+                if (drive != NULL) {
+                    drive->old_led_status = -1;
+                    drive->old_half_track = -1;
+                    drive->old_side = -1;
+                }
+            }
         }
     }
 

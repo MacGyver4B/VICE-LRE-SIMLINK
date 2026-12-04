@@ -53,7 +53,7 @@
 #define VDRIVE_IMAGE_FORMAT_9000 8
 #define VDRIVE_IMAGE_FORMAT_8280 9 /* Dual Disk Drive, 8" IBM 2D, DOS 3.0 */
 #define VDRIVE_IMAGE_FORMAT_NONE 10
-#define VDRIVE_IMAGE_FORMAT_HD   11 /* HD-DOS: 8061/8062 (D61/D62), 8070 hard disk (D70) */
+#define VDRIVE_IMAGE_FORMAT_HD   11 /* HD-DOS: 8061/8062 (D61/D62), 8070 hard disk (D68) */
 
 #define BUFFER_NOT_IN_USE      0
 #define BUFFER_DIRECTORY_READ  1
@@ -260,6 +260,20 @@ void vdrive_link_set_end(const vdrive_t *vdrive, uint8_t *buf, unsigned int last
 /* value of a track/sector variable that means "no block yet"; track 0 for
    CBM DOS, but track 0 is a valid data track on HD-DOS */
 unsigned int vdrive_no_track(const vdrive_t *vdrive);
+
+/* HD-DOS helpers */
+unsigned int vdrive_hd_heads(const vdrive_t *vdrive);
+unsigned int vdrive_hd_bam_bytes(const vdrive_t *vdrive);
+unsigned int vdrive_hd_tracks_per_bam(const vdrive_t *vdrive);
+unsigned int vdrive_hd_num_bams(const vdrive_t *vdrive);
+int vdrive_hd_formatted(vdrive_t *vdrive, uint8_t *vol);
+/* 1 if the disk of a format with a self describing system block (8280
+   parameter block, HD-DOS volume label) is not formatted; such disks
+   report 74 DRIVE NOT READY for everything but formatting */
+int vdrive_unformatted(vdrive_t *vdrive);
+/* the 5 characters after the disk name in the directory header (ID, space,
+   DOS type) taken from the header block hdr */
+void vdrive_get_header_id(const vdrive_t *vdrive, const uint8_t *hdr, uint8_t *out);
 void vdrive_get_last_read(vdrive_t *vdrive, unsigned int *track, unsigned int *sector, uint8_t **buffer, int num);
 void vdrive_set_last_read(vdrive_t *vdrive, unsigned int track, unsigned int sector, uint8_t *buffer);
 int vdrive_get_last_read_ptr(void);

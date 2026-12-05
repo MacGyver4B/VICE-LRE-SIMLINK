@@ -112,13 +112,17 @@ static int fsimage_create_dxx(disk_image_t *image)
         case DISK_IMAGE_TYPE_D62:
             size = D62_FILE_SIZE;
             break;
-        case DISK_IMAGE_TYPE_D68:
+        case DISK_IMAGE_TYPE_D70:
             /* 4 surfaces, 8 MB */
-            size = 4 * D68_FILE_SIZE_1;
+            size = 4 * D70_FILE_SIZE_1;
             break;
         case DISK_IMAGE_TYPE_D90:
             /* use D9090 for default D90 size */
             size = D9090_FILE_SIZE;
+            break;
+        case DISK_IMAGE_TYPE_D60:
+            /* D90 image with the D9060 geometry (4 heads), still .d90 */
+            size = D9060_FILE_SIZE;
             break;
         case DISK_IMAGE_TYPE_G64:
         case DISK_IMAGE_TYPE_G71:
@@ -651,10 +655,11 @@ int fsimage_create(const char *name, unsigned int type)
         case DISK_IMAGE_TYPE_D2M:
         case DISK_IMAGE_TYPE_D4M:
         case DISK_IMAGE_TYPE_D90:
+        case DISK_IMAGE_TYPE_D60:
         case DISK_IMAGE_TYPE_D8280:
         case DISK_IMAGE_TYPE_D61:
         case DISK_IMAGE_TYPE_D62:
-        case DISK_IMAGE_TYPE_D68:
+        case DISK_IMAGE_TYPE_D70:
             rc = fsimage_create_dxx(image);
             break;
         case DISK_IMAGE_TYPE_G64:

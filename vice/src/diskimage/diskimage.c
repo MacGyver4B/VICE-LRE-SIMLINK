@@ -404,7 +404,7 @@ static const char *disk_image_type(const disk_image_t *image)
     switch (image->type) {
         case DISK_IMAGE_TYPE_D80: return "D80";
         case DISK_IMAGE_TYPE_D82: return "D82";
-        case DISK_IMAGE_TYPE_D8280: return "D8280";
+        case DISK_IMAGE_TYPE_D8280: return "D83";
         case DISK_IMAGE_TYPE_D64: return "D64";
         case DISK_IMAGE_TYPE_D67: return "D67";
         case DISK_IMAGE_TYPE_G64: return "G64";
@@ -422,7 +422,7 @@ static const char *disk_image_type(const disk_image_t *image)
         case DISK_IMAGE_TYPE_D90: return "D90";
         case DISK_IMAGE_TYPE_D61: return "D61";
         case DISK_IMAGE_TYPE_D62: return "D62";
-        case DISK_IMAGE_TYPE_D68: return "D68";
+        case DISK_IMAGE_TYPE_D70: return "D70";
         default: return NULL;
     }
 }
@@ -441,7 +441,7 @@ static const uint8_t hddos_zone_sectors[19] = {
 int disk_image_is_hddos(unsigned int type)
 {
     return type == DISK_IMAGE_TYPE_D61 || type == DISK_IMAGE_TYPE_D62
-        || type == DISK_IMAGE_TYPE_D68;
+        || type == DISK_IMAGE_TYPE_D70;
 }
 
 /* sectors per track and surface */
@@ -449,7 +449,7 @@ unsigned int disk_image_hddos_sectors(unsigned int type, unsigned int track)
 {
     unsigned int z;
 
-    if (type == DISK_IMAGE_TYPE_D68) {
+    if (type == DISK_IMAGE_TYPE_D70) {
         return HD_DISK_SECTORS;
     }
     for (z = 0; track > hddos_zone_last[z]; z++) {

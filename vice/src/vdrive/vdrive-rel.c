@@ -161,7 +161,7 @@ static unsigned int vdrive_rel_blocks_max(vdrive_t *vdrive)
 
 /* ------------------------------------------------------------------------- */
 /*
- * HD-DOS (D61/D62/D68).  The REL code works with blocks in the CBM DOS
+ * HD-DOS (D61/D62/D70).  The REL code works with blocks in the CBM DOS
  * layout: links track, sector with track 0 = end, pointer pairs track,
  * sector with track 0 = empty.  HD-DOS stores on disk (DOS_8060_REC: OPNWCH,
  * NEWSS, ADDREL; buffers are cleared to $FF):
@@ -171,7 +171,7 @@ static unsigned int vdrive_rel_blocks_max(vdrive_t *vdrive)
  *   super side sector, bytes 0/1 (first side sector) and the groups from
  *     byte 3: sector, track; empty: sector $FF
  * Track 0 holds data on HD-DOS, so inside this module tracks are kept +1
- * and blocks are converted when they are read or written.  On a D68 the
+ * and blocks are converted when they are read or written.  On a D70 the
  * last cylinder (255) has no internal value; REL blocks avoid it.
  */
 
@@ -322,7 +322,7 @@ static int rel_alloc(vdrive_t *vdrive, unsigned int *t, unsigned int *s, int fir
         return first ? vdrive_bam_alloc_first_free_sector(vdrive, t, s)
                      : vdrive_bam_alloc_next_free_sector(vdrive, t, s);
     }
-    /* keep the last cylinder of a D68 out of reach */
+    /* keep the last cylinder of a D70 out of reach */
     if (vdrive->num_tracks == 255) {
         for (x = 0; x < 256; x++) {
             if (vdrive_bam_allocate_sector(vdrive, 255, x)) {

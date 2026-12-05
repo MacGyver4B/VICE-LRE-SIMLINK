@@ -25,4 +25,5 @@ EXTRA_DIST = \
 	test/buslog.c \
 	test/check.sh \
 	test/sltest.c \
-	test/run.sh
+	test/run.sh \
+	test/ar6ref.sh

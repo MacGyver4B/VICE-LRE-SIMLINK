@@ -53,6 +53,8 @@
 #include <string.h>
 
 #include "cmdline.h"
+#include "drive.h"
+#include "machine.h"
 #include "log.h"
 #include "maincpu.h"
 #include "uiapi.h"
@@ -63,6 +65,9 @@
    reported to the status bar as one line, with the main CPU clock:
      @<clk> <unit>:<drive> track <half track> <track> side <side>
      @<clk> <unit>:<drive> led <pwm1> <pwm2>
+     @<clk> <unit> jam <reason>        (drive CPU, as in the GTK status bar)
+     @<clk> main jam <reason>          (main CPU)
+     @<clk> <unit>|main jam cleared    (after reset)
    The status bar is updated once per frame, so changes within a frame are
    merged and the clock is that of the frame.  Without the option nothing
    is written. */
@@ -97,6 +102,49 @@ static const cmdline_option_t ds_cmdline_options[] =
       "<file>", "Write drive track/side and LED changes with the main CPU clock to <file> (- = stdout)" },
     CMDLINE_LIST_END
 };
+
+static bool ds_main_jammed = false;
+static bool ds_drive_jammed[NUM_DISK_UNITS];
+
+static void ds_jam_line(const char *who, const char *reason)
+{
+    size_t n;
+
+    while (*reason == ' ') {
+        reason++;
+    }
+    n = strlen(reason);
+    while (n > 0 && reason[n - 1] == ' ') {
+        n--;
+    }
+    fprintf(ds_log, "@%llu %s jam %.*s\n",
+            (unsigned long long)maincpu_clk, who, (int)n, reason);
+}
+
+/* Called once per frame and from the JAM dialog: write JAM state changes
+   of the main CPU and the drive CPUs. */
+void uistatusbar_check_jam(void)
+{
+    int i;
+    char who[8];
+
+    if (ds_log == NULL) {
+        return;
+    }
+    if (machine_is_jammed() != ds_main_jammed) {
+        ds_main_jammed = !ds_main_jammed;
+        ds_jam_line("main", ds_main_jammed && machine_jam_reason() != NULL
+                    ? machine_jam_reason() : "cleared");
+    }
+    for (i = 0; i < NUM_DISK_UNITS; i++) {
+        if (drive_is_jammed(i) != ds_drive_jammed[i]) {
+            ds_drive_jammed[i] = !ds_drive_jammed[i];
+            snprintf(who, sizeof who, "%d", i + 8);
+            ds_jam_line(who, ds_drive_jammed[i] && drive_jam_reason(i) != NULL
+                        ? drive_jam_reason(i) : "cleared");
+        }
+    }
+}
 
 int uistatusbar_cmdline_options_init(void)
 {

@@ -55,6 +55,7 @@
 #include "cmdline.h"
 #include "drive.h"
 #include "machine.h"
+#include "simlink/simlink.h"
 #include "log.h"
 #include "maincpu.h"
 #include "uiapi.h"
@@ -68,6 +69,10 @@
      @<clk> <unit> jam <reason>        (drive CPU, as in the GTK status bar)
      @<clk> main jam <reason>          (main CPU)
      @<clk> <unit>|main jam cleared    (after reset)
+   <clk> is the main CPU clock (in xdrive: the clock of the disconnected C64,
+   PAL 985248 Hz).  While a simlink bus is active, " sl=<ms>" with the
+   simlink time in ms is appended to every line, for comparison with the
+   logs of other participants (psd2sim, petsdsim).
    The status bar is updated once per frame, so changes within a frame are
    merged and the clock is that of the frame.  Without the option nothing
    is written. */
@@ -103,6 +108,17 @@ static const cmdline_option_t ds_cmdline_options[] =
     CMDLINE_LIST_END
 };
 
+/* end a line: simlink time (if active) and newline */
+static void ds_eol(void)
+{
+    uint64_t t;
+
+    if (simlink_now(&t)) {
+        fprintf(ds_log, " sl=%.6f", t / 1e9);
+    }
+    fputc('\n', ds_log);
+}
+
 static bool ds_main_jammed = false;
 static bool ds_drive_jammed[NUM_DISK_UNITS];
 
@@ -117,8 +133,9 @@ static void ds_jam_line(const char *who, const char *reason)
     while (n > 0 && reason[n - 1] == ' ') {
         n--;
     }
-    fprintf(ds_log, "@%llu %s jam %.*s\n",
+    fprintf(ds_log, "@%llu %s jam %.*s",
             (unsigned long long)maincpu_clk, who, (int)n, reason);
+    ds_eol();
 }
 
 /* Called once per frame and from the JAM dialog: write JAM state changes
@@ -319,9 +336,10 @@ void ui_display_drive_led(unsigned int drive_number,
     if (ds_log == NULL) {
         return;
     }
-    fprintf(ds_log, "@%llu %u:%u led %u %u\n",
+    fprintf(ds_log, "@%llu %u:%u led %u %u",
             (unsigned long long)maincpu_clk, drive_number + 8, drive_base,
             pwm1, led_pwm2);
+    ds_eol();
 }
 
 
@@ -344,10 +362,11 @@ void ui_display_drive_track(unsigned int drive_number,
     if (ds_log == NULL) {
         return;
     }
-    fprintf(ds_log, "@%llu %u:%u track %u %u.%u side %u\n",
+    fprintf(ds_log, "@%llu %u:%u track %u %u.%u side %u",
             (unsigned long long)maincpu_clk, drive_number + 8, drive_base,
             half_track_number, half_track_number / 2,
             (half_track_number & 1) ? 5u : 0u, drive_side);
+    ds_eol();
 }
 
 

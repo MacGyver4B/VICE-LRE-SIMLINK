@@ -171,7 +171,7 @@
 #define DRIVE_TYPE_8062     8062    /* HD-DOS 8" floppy (8061/8062), D61/D62 */
 #define DRIVE_NAME_8062     "CBM 8061/8062"
 
-#define DRIVE_TYPE_8070     8070    /* HD-DOS 8" hard disk + 8" floppy, D68 + D61/D62 */
+#define DRIVE_TYPE_8070     8070    /* HD-DOS 8" hard disk + 8" floppy, D70 + D61/D62 */
 #define DRIVE_NAME_8070     "CBM 8070"
 
 #define DRIVE_TYPE_CMDHD    4844    /* ASCII for HD */

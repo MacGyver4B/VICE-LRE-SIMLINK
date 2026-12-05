@@ -451,14 +451,14 @@ unsigned int vdrive_no_track(const vdrive_t *vdrive)
 }
 
 /* ------------------------------------------------------------------------- */
-/* HD-DOS (8061/8062 floppy D61/D62, 8070 hard disk D68) */
+/* HD-DOS (8061/8062 floppy D61/D62, 8070 hard disk D70) */
 
 /* BAM blocks of an HD-DOS image: cylinders covered by one BAM block, as
    REBUILD-BAMS ($HDFAS) fills it (tracks are added while the bitmap index
    is below 253) */
 static unsigned int hd_num_bams_image(const disk_image_t *image)
 {
-    unsigned int per = ((image->type == DISK_IMAGE_TYPE_D68) ? 4 : 8)
+    unsigned int per = ((image->type == DISK_IMAGE_TYPE_D70) ? 4 : 8)
                        * disk_image_hddos_heads(image);
     unsigned int tpb = (240 + per - 1) / per;
 
@@ -474,7 +474,7 @@ unsigned int vdrive_hd_heads(const vdrive_t *vdrive)
 /* BAM bytes per track and surface: 64 bits on the floppy, 32 on the disk */
 unsigned int vdrive_hd_bam_bytes(const vdrive_t *vdrive)
 {
-    return (vdrive->image->type == DISK_IMAGE_TYPE_D68) ? 4 : 8;
+    return (vdrive->image->type == DISK_IMAGE_TYPE_D70) ? 4 : 8;
 }
 
 unsigned int vdrive_hd_tracks_per_bam(const vdrive_t *vdrive)
@@ -727,7 +727,7 @@ int vdrive_attach_image(disk_image_t *image, unsigned int unit,
             break;
         case DISK_IMAGE_TYPE_D61:
         case DISK_IMAGE_TYPE_D62:
-        case DISK_IMAGE_TYPE_D68:
+        case DISK_IMAGE_TYPE_D70:
             vdrive->image_format = VDRIVE_IMAGE_FORMAT_HD;
             vdrive->num_tracks = image->tracks;
             /* volume label plus the BAM blocks */

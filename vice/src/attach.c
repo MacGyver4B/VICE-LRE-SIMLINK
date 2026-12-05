@@ -703,7 +703,7 @@ static int attach_disk_image(disk_image_t *oldimage, vdrive_t *vdrive,
 
 /* ------------------------------------------------------------------------- */
 
-/* CBM 8070: the hard disk (D68) is always drive 0, the floppy (D61/D62)
+/* CBM 8070: the hard disk (D70) is always drive 0, the floppy (D61/D62)
    always drive 1, whatever drive the user chose; the image size tells.
    Returns the drive to use. */
 static unsigned int drive_for_8070(unsigned int unit, unsigned int drive,
@@ -725,9 +725,9 @@ static unsigned int drive_for_8070(unsigned int unit, unsigned int drive,
     fclose(f);
     if (size == D61_FILE_SIZE || size == D62_FILE_SIZE) {
         drive = 1;
-    } else if (size > 0 && size % D68_FILE_SIZE_1 == 0
-               && size <= 4 * D68_FILE_SIZE_1) {
-        drive = 0;          /* D68: 2 MB per surface, 1-4 surfaces */
+    } else if (size > 0 && size % D70_FILE_SIZE_1 == 0
+               && size <= 4 * D70_FILE_SIZE_1) {
+        drive = 0;          /* D70: 2 MB per surface, 1-4 surfaces */
     }
     return drive;
 }

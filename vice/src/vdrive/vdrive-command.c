@@ -3601,7 +3601,7 @@ static void vdrive_command_allocate_system_hd(vdrive_t *vdrive)
     drive 0, type $82 (closed PRG, not locked) and load address $3800, or
     fails with 62.  VALIDATE compresses the directory, so the first entry
     must be a real file as well.  The original formatter put both entries
-    there; it is lost, so formatting a D68 here writes them:
+    there; it is lost, so formatting a D70 here writes them:
 
     1. ASTERISK - a small loader for LOAD"*",8 (BASIC 2 and 4).  It puts
        LOAD"0:PROGRAM",<device> and RUN on the screen and two RETURNs in the
@@ -3783,7 +3783,7 @@ static int vdrive_command_format_worker(struct vdrive_s *vdrive, uint8_t *disk_n
 
     /* the new directory of an 8070 hard disk (with or without ID) gets the
        system files */
-    if (status == CBMDOS_IPE_OK && vdrive->image->type == DISK_IMAGE_TYPE_D68) {
+    if (status == CBMDOS_IPE_OK && vdrive->image->type == DISK_IMAGE_TYPE_D70) {
         vdrive_command_hd_system_files(vdrive);
     }
 

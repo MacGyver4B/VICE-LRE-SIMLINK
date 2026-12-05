@@ -72,7 +72,7 @@ int drive_image_type_to_drive_type(unsigned int type)
         case DISK_IMAGE_TYPE_D61:
         case DISK_IMAGE_TYPE_D62:
             return DRIVE_TYPE_8062;
-        case DISK_IMAGE_TYPE_D68:
+        case DISK_IMAGE_TYPE_D70:
             return DRIVE_TYPE_8070;
         case DISK_IMAGE_TYPE_DHD:
             return DRIVE_TYPE_CMDHD;
@@ -164,7 +164,7 @@ int drive_check_image_format(unsigned int format, unsigned int dnr)
                 return -1;
             }
             break;
-        case DISK_IMAGE_TYPE_D68:
+        case DISK_IMAGE_TYPE_D70:
             if (unit->type != DRIVE_TYPE_8070) {
                 return -1;
             }

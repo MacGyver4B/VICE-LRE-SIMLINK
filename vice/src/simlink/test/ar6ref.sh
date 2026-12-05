@@ -112,7 +112,7 @@ if [ $op = save ]; then
 else
     ok="(LOAD, Inhalt nicht geprueft)"
 fi
-seiten=$([ -f drivestatus.log ] && awk '/track/{print $7}' drivestatus.log | sort -u | tr '\n' ' ')
+seiten=$( { [ -f drivestatus.log ] && awk '/track/{print $7}' drivestatus.log | sort -u | tr '\n' ' '; } || true)
 awk -v a="$c1" -v b="$c2" -v op=$op -v d=$dtype -v m=$mode -v f=$fill -v ok="$ok" -v s="$seiten" -v w="$work" 'BEGIN{
     t=(b-a); printf "%s %s (Modus %s%s): %d Takte = %.2f s, bytegleich: %s, Seiten im Log: %s\n", op, d, m, (f?", Seite 1 voll":""), t, t/985248, ok, s;
     printf "Dateien: %s (drivestatus.log, mon.log, ende.png)\n", w }'

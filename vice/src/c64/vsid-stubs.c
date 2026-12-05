@@ -1406,3 +1406,14 @@ int simlink_now(uint64_t *t_ps)
 {
     return 0;
 }
+
+/* -drivestatuslog (headless): no drives and no simlink in vsid */
+void (*drive_statlog_fn)(unsigned int unit, unsigned int drive,
+                         const char *what, int value,
+                         CLOCK main_clk, CLOCK drive_clk) = NULL;
+
+int simlink_clk2ps(uint64_t clk, uint64_t *t_ps);
+int simlink_clk2ps(uint64_t clk, uint64_t *t_ps)
+{
+    return 0;
+}

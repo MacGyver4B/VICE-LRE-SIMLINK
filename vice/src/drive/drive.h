@@ -419,6 +419,15 @@ typedef struct drive_sync_snap_s {
 void drive_sync_snapshot(struct diskunit_context_s *unit, drive_sync_snap_t *s);
 CLOCK drive_sync_main_clock(const drive_sync_snap_t *s, CLOCK dclk);
 
+/* -drivestatuslog (headless UI): changes of the inner drive state, reported
+   from the register writes with the exact clock.  drive_statlog_fn is NULL
+   unless the log is on, so the hooks cost one pointer check. */
+extern void (*drive_statlog_fn)(unsigned int unit, unsigned int drive,
+                                const char *what, int value,
+                                CLOCK main_clk, CLOCK drive_clk);
+void drive_statlog(struct diskunit_context_s *unit, const char *what, int value);
+CLOCK drive_event_main_clock(struct diskunit_context_s *unit);
+
 extern int drive_rom_loaded;
 
 int drive_init(void);

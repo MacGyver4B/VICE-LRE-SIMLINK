@@ -102,6 +102,11 @@ static uint64_t sl_now(void)
     return sl != NULL ? m2ps(maincpu_clk) : UINT64_MAX;
 }
 
+static uint64_t sl_clk2ps(uint64_t clk)
+{
+    return sl != NULL ? m2ps((CLOCK)clk) : UINT64_MAX;
+}
+
 /* letzter Takt des Rechners mit Zeit <= t */
 static CLOCK ps2m_floor(uint64_t t)
 {
@@ -418,6 +423,7 @@ static void sl_start(void)
         return;
     }
     simlink_set_now(sl_now);
+    simlink_set_clk2ps(sl_clk2ps);
     {
         static int atexit_done = 0;
         if (!atexit_done) {

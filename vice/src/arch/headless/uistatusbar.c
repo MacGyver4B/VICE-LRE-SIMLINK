@@ -62,21 +62,36 @@
 #include "uistatusbar.h"
 
 
-/* -drivestatuslog <file>: write every change of drive track/side and LED
-   reported to the status bar as one line, with the main CPU clock:
-     @<clk> <unit>:<drive> track <half track> <track> side <side>
-     @<clk> <unit>:<drive> led <pwm1> <pwm2>
-     @<clk> <unit> jam <reason>        (drive CPU, as in the GTK status bar)
-     @<clk> main jam <reason>          (main CPU)
+/* -drivestatuslog <file>: one line per change of the drive state.
+
+   From the status bar (once per frame, clock of the frame):
+     @<clk> <unit>:<drive> track <half track> <track> side <side> ...
+     @<clk> <unit>:<drive> led <pwm1> <pwm2> ...
+     @<clk> <unit> jam <reason> ...    (drive CPU, as in the GTK status bar)
+     @<clk> main jam <reason> ...      (main CPU)
      @<clk> <unit>|main jam cleared    (after reset)
+   From the drive's register writes (exact clock, only real changes):
+     @<clk> <unit>:<drive> cpu 1|2 ...       1571: VIA1 PA5, 1 or 2 MHz
+     @<clk> <unit>:<drive> zone 0-3 ...      VIA2 PB5/PB6 speed zone
+     @<clk> <unit>:<drive> fs in|out ...     fast serial direction (1571 VIA1
+                                             PA1, 1581 CIA PA5)
+     @<clk> <unit>:<drive> fs timer <n> ...  CIA timer A started/force-loaded
+                                             with a new value (1571, 1581)
+   Every line ends with
+     dclk=<drive clock> t=<us>
    <clk> is the main CPU clock (in xdrive: the clock of the disconnected C64,
-   PAL 985248 Hz).  While a simlink bus is active, " sl=<ms>" with the
-   simlink time in ms is appended to every line, for comparison with the
-   logs of other participants (psd2sim, petsdsim).
-   The status bar is updated once per frame, so changes within a frame are
-   merged and the clock is that of the frame.  Without the option nothing
-   is written. */
+   PAL 985248 Hz).  t is the time in microseconds with ps resolution: the
+   simlink time while a simlink bus is active (same time base as the other
+   participants, e.g. psd2sim), otherwise the main CPU clock divided by the
+   machine's clock rate.  Without the option nothing is written and the
+   drive hooks cost one pointer check. */
 static FILE *ds_log = NULL;
+
+#define DS_KINDS 4
+static int ds_last[NUM_DISK_UNITS][2][DS_KINDS];
+static void ds_drive_event(unsigned int unit, unsigned int drive,
+                           const char *what, int value,
+                           CLOCK main_clk, CLOCK drive_clk);
 
 static int ds_log_set(const char *param, void *extra)
 {
@@ -84,9 +99,21 @@ static int ds_log_set(const char *param, void *extra)
         fclose(ds_log);
     }
     ds_log = NULL;
+    drive_statlog_fn = NULL;
     if (param == NULL || *param == 0) {
         return 0;
     }
+    {
+        int u, d, k;
+        for (u = 0; u < NUM_DISK_UNITS; u++) {
+            for (d = 0; d < 2; d++) {
+                for (k = 0; k < DS_KINDS; k++) {
+                    ds_last[u][d][k] = -1;
+                }
+            }
+        }
+    }
+    drive_statlog_fn = ds_drive_event;
     if (strcmp(param, "-") == 0) {
         ds_log = stdout;
     } else {
@@ -108,21 +135,62 @@ static const cmdline_option_t ds_cmdline_options[] =
     CMDLINE_LIST_END
 };
 
-/* end a line: simlink time (if active) and newline */
-static void ds_eol(void)
+/* end a line: drive clock (if any), time in us with ps resolution */
+static void ds_eol(CLOCK main_clk, int unit)
 {
-    uint64_t t;
+    uint64_t ps;
 
-    if (simlink_now(&t)) {
-        fprintf(ds_log, " sl=%.6f", t / 1e9);
+    if (unit >= 0 && unit < NUM_DISK_UNITS && diskunit_context[unit] != NULL) {
+        fprintf(ds_log, " dclk=%llu",
+                (unsigned long long)*diskunit_context[unit]->clk_ptr);
     }
-    fputc('\n', ds_log);
+    if (!simlink_clk2ps((uint64_t)main_clk, &ps)) {
+        long hz = machine_get_cycles_per_second();
+        ps = hz > 0 ? (uint64_t)((long double)main_clk * 1e12L / (long double)hz) : 0;
+    }
+    fprintf(ds_log, " t=%llu.%06llu\n",
+            (unsigned long long)(ps / 1000000u), (unsigned long long)(ps % 1000000u));
+}
+
+/* drive state change from a register write (see drive_statlog()) */
+
+static void ds_drive_event(unsigned int unit, unsigned int drive,
+                           const char *what, int value,
+                           CLOCK main_clk, CLOCK drive_clk)
+{
+    int k;
+
+    if (ds_log == NULL || unit >= NUM_DISK_UNITS || drive > 1) {
+        return;
+    }
+    if (strcmp(what, "cpu") == 0) {
+        k = 0;
+    } else if (strcmp(what, "zone") == 0) {
+        k = 1;
+    } else if (strcmp(what, "fs") == 0) {
+        k = 2;
+    } else {
+        k = 3;  /* fstimer */
+    }
+    if (ds_last[unit][drive][k] == value) {
+        return;     /* only real changes */
+    }
+    ds_last[unit][drive][k] = value;
+    fprintf(ds_log, "@%llu %u:%u ", (unsigned long long)main_clk, unit + 8, drive);
+    switch (k) {
+        case 0: fprintf(ds_log, "cpu %d", value); break;
+        case 1: fprintf(ds_log, "zone %d", value); break;
+        case 2: fprintf(ds_log, "fs %s", value ? "out" : "in"); break;
+        default: fprintf(ds_log, "fs timer %d", value); break;
+    }
+    fprintf(ds_log, " dclk=%llu", (unsigned long long)drive_clk);
+    ds_eol(main_clk, -1);   /* time of the event itself, not of the frame */
 }
 
 static bool ds_main_jammed = false;
 static bool ds_drive_jammed[NUM_DISK_UNITS];
 
-static void ds_jam_line(const char *who, const char *reason)
+static void ds_jam_line(const char *who, int unit, const char *reason)
 {
     size_t n;
 
@@ -135,7 +203,7 @@ static void ds_jam_line(const char *who, const char *reason)
     }
     fprintf(ds_log, "@%llu %s jam %.*s",
             (unsigned long long)maincpu_clk, who, (int)n, reason);
-    ds_eol();
+    ds_eol(maincpu_clk, unit);
 }
 
 /* Called once per frame and from the JAM dialog: write JAM state changes
@@ -150,14 +218,14 @@ void uistatusbar_check_jam(void)
     }
     if (machine_is_jammed() != ds_main_jammed) {
         ds_main_jammed = !ds_main_jammed;
-        ds_jam_line("main", ds_main_jammed && machine_jam_reason() != NULL
+        ds_jam_line("main", -1, ds_main_jammed && machine_jam_reason() != NULL
                     ? machine_jam_reason() : "cleared");
     }
     for (i = 0; i < NUM_DISK_UNITS; i++) {
         if (drive_is_jammed(i) != ds_drive_jammed[i]) {
             ds_drive_jammed[i] = !ds_drive_jammed[i];
             snprintf(who, sizeof who, "%d", i + 8);
-            ds_jam_line(who, ds_drive_jammed[i] && drive_jam_reason(i) != NULL
+            ds_jam_line(who, i, ds_drive_jammed[i] && drive_jam_reason(i) != NULL
                         ? drive_jam_reason(i) : "cleared");
         }
     }
@@ -339,7 +407,7 @@ void ui_display_drive_led(unsigned int drive_number,
     fprintf(ds_log, "@%llu %u:%u led %u %u",
             (unsigned long long)maincpu_clk, drive_number + 8, drive_base,
             pwm1, led_pwm2);
-    ds_eol();
+    ds_eol(maincpu_clk, (int)drive_number);
 }
 
 
@@ -366,7 +434,7 @@ void ui_display_drive_track(unsigned int drive_number,
             (unsigned long long)maincpu_clk, drive_number + 8, drive_base,
             half_track_number, half_track_number / 2,
             (half_track_number & 1) ? 5u : 0u, drive_side);
-    ds_eol();
+    ds_eol(maincpu_clk, (int)drive_number);
 }
 
 

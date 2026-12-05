@@ -78,7 +78,7 @@
 #define DISK_IMAGE_TYPE_D81 1581
 #define DISK_IMAGE_TYPE_D80 8050
 #define DISK_IMAGE_TYPE_D82 8250
-#define DISK_IMAGE_TYPE_D8280 8280 /* CBM 8280 (8", IBM 2D), stored as .d82 */
+#define DISK_IMAGE_TYPE_D8280 8280 /* CBM 8280 (8", IBM 2D), .d83 (older images: .d82) */
 #define DISK_IMAGE_TYPE_D61 8061 /* CBM 8061, HD-DOS floppy, 1 side */
 #define DISK_IMAGE_TYPE_D62 8062 /* CBM 8062, HD-DOS floppy, 2 sides */
 #define DISK_IMAGE_TYPE_D70 8070 /* CBM 8070 hard disk part, HD-DOS, 1-4 surfaces */
@@ -88,7 +88,7 @@
 #define DISK_IMAGE_TYPE_D4M 4000
 #define DISK_IMAGE_TYPE_DHD 4844 /* HD in ASCII for CMDHD */
 #define DISK_IMAGE_TYPE_D90 9000 /* D9090/D9060 */
-#define DISK_IMAGE_TYPE_D60 9060 /* only for creating: D90 image with D9060 parameters (4 heads) */
+#define DISK_IMAGE_TYPE_D60 9060 /* only for creating: D9060 image .d60 (attached as D90 type, 4 heads) */
 
 struct fsimage_s;
 struct rawimage_s;

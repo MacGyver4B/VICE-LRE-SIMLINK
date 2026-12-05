@@ -810,7 +810,7 @@ static const ui_menu_entry_t create_disk_image_type_menu[] = {
         .callback = set_disk_type_callback,
         .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D82
     },
-    {   .string   = "D82 (8280)",
+    {   .string   = "D8280",
         .type     = MENU_ENTRY_RESOURCE_RADIO,
         .callback = set_disk_type_callback,
         .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D8280

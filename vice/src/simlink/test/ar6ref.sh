@@ -19,12 +19,16 @@
 # Reproduzierbar: -seed und +autostart-delay-random sind gesetzt; sonst
 # streut die Dauer (Autostart-Zufallsverzoegerung).
 #
-# Stand 5.12.2026: SAVE auf 1541/1571 geprueft (bytegleich, taktgleich bei
-# Wiederholung). OFFEN: "-o load" haengt (Ende nicht erkannt), 1581 SAVE
-# nicht bytegleich - noch nicht untersucht.
+# Gegenprobe mit unveraendertem VICE (main): gleiche Takte, gleiches
+# Verhalten. AR6 verwirft nach seinem Schnell-LOAD den Tastaturpuffer und
+# gibt READY nicht ueber $A474 aus (beides auch im unveraenderten VICE).
 #
 # Messung: Takte des C64 vom Kernal-Einsprung SAVE ($FFD8) bzw. LOAD ($FFD5)
-# bis BASIC "READY." ($A474), per Monitor-Breakpoints. Nicht ueber TI: in
+# bis zum Ruecksprung in den BASIC-Befehl ($E162 bzw. $E178), per
+# Monitor-Breakpoints (aendern die simulierte Zeit nicht, geprueft).
+# Nach SAVE laeuft die Emulation noch ~3 s weiter, damit das Laufwerk
+# Directory und BAM schreibt (die 1581 tut das erst nach dem Ruecksprung),
+# dann Ende ueber die Debugcart. Nicht ueber TI: in
 # den gepatchten AR6-Versionen (atomcode, ar60m..) laeuft die Uhr im
 # Direktmodus absichtlich zu schnell.
 #
@@ -46,7 +50,9 @@ done
 B=${VICEBUILD:?VICEBUILD setzen}; S=${VICESRC:?VICESRC setzen}
 X64="$B/src/x64sc"; C1541="$B/src/c1541"
 [ -x "$X64" ] || { echo "kein x64sc in $B/src"; exit 2; }
-"$X64" -help 2>&1 | grep -q drivestatuslog || { echo "x64sc ohne -drivestatuslog (headless-Build aus simlink noetig)"; exit 2; }
+if [ -z "${DSLOG+x}" ]; then
+    "$X64" -help 2>&1 | grep -q drivestatuslog || { echo "x64sc ohne -drivestatuslog (headless-Build aus simlink noetig; DSLOG= fuer einen Lauf ohne)"; exit 2; }
+fi
 case $dtype in 1541) img=d64 ;; 1571) img=d71 ;; 1581) img=d81 ;; *) echo "Laufwerk?"; exit 2 ;; esac
 [ -z "$work" ] && work=$(mktemp -d)
 mkdir -p "$work"; cd "$work"
@@ -71,23 +77,23 @@ if [ $op = load ]; then
 fi
 
 # Monitor: Start- und End-Breakpoint, Ende beendet VICE
-if [ $op = save ]; then entry=ffd8; else entry=ffd5; fi
+if [ $op = save ]; then entry=ffd8; ende=e162; fin='r'; else entry=ffd5; ende=e178; fin='r ; q'; fi
 cat > mon.cmd <<EOF
 break $entry
 command 1 "r ; enable 2"
-break a474
-command 2 "r ; q"
+break $ende
+command 2 "$fin ; disable 2"
 disable 2
 EOF
 
 pre=
 if [ $dtype = 1571 ] && [ $mode = 1571 ]; then pre='open15,8,15,"u0>m1":close15\n'; fi
-if [ $op = save ]; then cmd='save"dst",8\n'; else cmd='load"dst",8\n'; fi
+if [ $op = save ]; then cmd='save"dst",8:fori=1to3000:next:poke55295,0\n'; else cmd='load"dst",8\n'; fi
 
 rm -f mon.log drivestatus.log
 set +e
 timeout 600 "$X64" -default -directory "$S/data" -sounddev dummy -warp \
-    -seed ${SEED:-1} +autostart-delay-random -cartcrt "$crt" -drive8type $dtype -drive8truedrive -8 ziel.$img \
+    -seed ${SEED:-1} +autostart-delay-random -debugcart -cartcrt "$crt" -drive8type $dtype -drive8truedrive -8 ziel.$img \
     -autostartprgmode 1 -autoload src.prg -keybuf-after-load \
     -moncommands mon.cmd -monlog -monlogname mon.log \
     ${DSLOG--drivestatuslog drivestatus.log} -limitcycles 2000000000 \
@@ -96,7 +102,7 @@ rc=$?
 set -e
 
 c1=$(grep -A1 "ADDR" mon.log | grep "^\.;$entry" | awk '{print $NF}' | head -1)
-c2=$(grep -A1 "ADDR" mon.log | grep "^\.;a474" | awk '{print $NF}' | head -1)
+c2=$(grep -A1 "ADDR" mon.log | grep "^\.;$ende" | awk '{print $NF}' | head -1)
 if [ -z "$c1" ] || [ -z "$c2" ]; then
     echo "FEHLER: keine Messung (VICE rc=$rc), siehe $work/vice.log, ende.png"; exit 1
 fi
@@ -106,7 +112,7 @@ if [ $op = save ]; then
 else
     ok="(LOAD, Inhalt nicht geprueft)"
 fi
-seiten=$(awk '/track/{print $7}' drivestatus.log | sort -u | tr '\n' ' ')
+seiten=$([ -f drivestatus.log ] && awk '/track/{print $7}' drivestatus.log | sort -u | tr '\n' ' ')
 awk -v a="$c1" -v b="$c2" -v op=$op -v d=$dtype -v m=$mode -v f=$fill -v ok="$ok" -v s="$seiten" -v w="$work" 'BEGIN{
     t=(b-a); printf "%s %s (Modus %s%s): %d Takte = %.2f s, bytegleich: %s, Seiten im Log: %s\n", op, d, m, (f?", Seite 1 voll":""), t, t/985248, ok, s;
     printf "Dateien: %s (drivestatus.log, mon.log, ende.png)\n", w }'

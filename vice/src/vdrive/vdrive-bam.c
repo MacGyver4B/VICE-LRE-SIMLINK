@@ -69,7 +69,7 @@
 
 /* ------------------------------------------------------------------------- */
 /*
- * HD-DOS (8061/8062 floppy D61/D62, 8070 hard disk D68), after the DOS
+ * HD-DOS (8061/8062 floppy D61/D62, 8070 hard disk D70), after the DOS
  * source (DOS_8060_REC/HD_DOS_X03: HDDSECT, HDALLOC, HDFREUSED, REBUILD-BAMS,
  * HDSUB1).
  *
@@ -351,7 +351,7 @@ static void hd_bam_create_empty(vdrive_t *vdrive, const char *name, const uint8_
     b[HD_VOL_ID + 1] = id[1];
     /* DOS volume id, only shown in the directory header; our choice:
        '7' for the 806x (CBM DOS V7.0), '3' for the 8070 (CBM DOS V3.0) */
-    b[HD_VOL_DOSID] = (vdrive->image->type == DISK_IMAGE_TYPE_D68) ? '3' : '7';
+    b[HD_VOL_DOSID] = (vdrive->image->type == DISK_IMAGE_TYPE_D70) ? '3' : '7';
     b[HD_VOL_DIR] = (uint8_t)vdrive->Dir_Sector;
     b[HD_VOL_DIR + 1] = (uint8_t)vdrive->Dir_Track;
     b[HD_VOL_BAM] = 3;

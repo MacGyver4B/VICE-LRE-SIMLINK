@@ -78,8 +78,9 @@ static disk_image_type_t disk_image_types[] = {
     { "d82 (8280)", DISK_IMAGE_TYPE_D8280 },
     { "d61", DISK_IMAGE_TYPE_D61 },
     { "d62", DISK_IMAGE_TYPE_D62 },
-    { "d68", DISK_IMAGE_TYPE_D68 },
+    { "d70", DISK_IMAGE_TYPE_D70 },
     { "d90", DISK_IMAGE_TYPE_D90 },
+    { "d90 (9060)", DISK_IMAGE_TYPE_D60 },
     { "d1m", DISK_IMAGE_TYPE_D1M },
     { "d2m", DISK_IMAGE_TYPE_D2M },
     { "d4m", DISK_IMAGE_TYPE_D4M },
@@ -199,8 +200,11 @@ static gboolean attempt_to_set_drive_type(void)
             }
             type = DRIVE_TYPE_8062;
             break;
-        case DISK_IMAGE_TYPE_D68:
+        case DISK_IMAGE_TYPE_D70:
             type = DRIVE_TYPE_8070;
+            break;
+        case DISK_IMAGE_TYPE_D60:
+            type = DRIVE_TYPE_9000;     /* D90 image with D9060 parameters */
             break;
         default:
             break;

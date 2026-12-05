@@ -103,6 +103,9 @@ int ui_cmdline_options_init(void)
 {
     /* printf("%s\n", __func__); */
 
+    if (uistatusbar_cmdline_options_init() < 0) {
+        return -1;
+    }
     return cmdline_register_options(cmdline_options_common);
 }
 
@@ -239,6 +242,7 @@ void ui_resources_shutdown(void)
  */
 void ui_shutdown(void)
 {
+    uistatusbar_shutdown();
     /* log_verbose(LOG_DEFAULT, "%s", __func__); */
 }
 

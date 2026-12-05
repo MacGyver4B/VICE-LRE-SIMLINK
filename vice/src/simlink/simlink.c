@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -109,6 +110,188 @@ static void spin(unsigned *n)
     }
 }
 
+/* ---- Warten melden (simlink_waitlog, SIMLINK_WAITLOG) -------------------
+   Wartet ein Teilnehmer laenger als wl_sec Sekunden Echtzeit auf die anderen,
+   schreibt er eine Zeile (wer, Bus, eigene Zeit, Stand der anderen), danach
+   alle wl_sec Sekunden erneut, und eine Zeile, wenn es weitergeht. Ohne
+   Ziel (wl_f == NULL) kostet das nur einen Vergleich in den Warteschleifen. */
+static FILE *wl_f = NULL;
+static unsigned wl_sec = 5;
+static char wl_who[48] = "?";
+static uint64_t (*wl_clock)(void) = NULL;
+static int wl_env_done = 0;
+
+typedef struct {
+    uint64_t t0_ms;     /* Beginn des Wartens (Echtzeit), 0 = noch nicht gemessen */
+    uint64_t next_ms;   /* naechste Meldung */
+    uint64_t clk0;      /* eigener Takt beim Beginn (wl_clock) */
+    int reported;
+} sl_waitmon_t;
+
+static uint64_t now_ms(void)
+{
+#ifdef _WIN32
+    return (uint64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
+#endif
+}
+
+static const char *type_name(uint8_t t)
+{
+    switch (t) {
+        case SL_TYPE_TOOL:   return "tool";
+        case SL_TYPE_VICE:   return "vice";
+        case SL_TYPE_PICOEM: return "picoem";
+        case SL_TYPE_AVR:    return "avr";
+        default:             return "?";
+    }
+}
+
+void simlink_waitlog(const char *target, unsigned seconds, const char *who)
+{
+    if (wl_f != NULL && wl_f != stdout && wl_f != stderr) {
+        fclose(wl_f);
+    }
+    wl_f = NULL;
+    wl_env_done = 1;
+    if (seconds > 0) {
+        wl_sec = seconds;
+    }
+    if (who != NULL && *who) {
+        snprintf(wl_who, sizeof wl_who, "%s", who);
+    }
+    if (target == NULL || *target == 0) {
+        return;
+    }
+    if (strcmp(target, "-") == 0) {
+        wl_f = stdout;
+    } else if (strcmp(target, "stderr") == 0) {
+        wl_f = stderr;
+    } else {
+        wl_f = fopen(target, "a");
+        if (wl_f == NULL) {
+            fprintf(stderr, "simlink: kann '%s' nicht oeffnen\n", target);
+            return;
+        }
+    }
+    setvbuf(wl_f, NULL, _IOLBF, 0);
+}
+
+static uint64_t (*now_fn)(void) = NULL;
+
+void simlink_set_now(uint64_t (*fn)(void))
+{
+    now_fn = fn;
+}
+
+int simlink_now(uint64_t *t_ps)
+{
+    uint64_t t;
+    if (now_fn == NULL || (t = now_fn()) == UINT64_MAX) {
+        return 0;
+    }
+    *t_ps = t;
+    return 1;
+}
+
+void simlink_waitlog_clock(uint64_t (*clk)(void))
+{
+    wl_clock = clk;
+}
+
+static void waitlog_env(void)
+{
+    const char *e;
+    if (wl_env_done) {
+        return;
+    }
+    wl_env_done = 1;
+    e = getenv("SIMLINK_WAITLOG");
+    if (e != NULL && *e) {
+        const char *s = getenv("SIMLINK_WAITTIME");
+        char who[24];
+#ifdef _WIN32
+        snprintf(who, sizeof who, "pid%lu", (unsigned long)GetCurrentProcessId());
+#else
+        snprintf(who, sizeof who, "pid%ld", (long)getpid());
+#endif
+        simlink_waitlog(e, s ? (unsigned)atoi(s) : 0, who);
+    }
+}
+
+static void wm_head(simlink_t *sl, int slot, uint64_t t_ps)
+{
+    fprintf(wl_f, "simlink-wait %s bus %s slot %d t=%.6f ms", wl_who, sl->name,
+            slot, t_ps / 1e9);
+    if (wl_clock) {
+        fprintf(wl_f, " takt=%llu", (unsigned long long)wl_clock());
+    }
+}
+
+/* in den Warteschleifen alle 1024 Runden aufgerufen */
+static void wm_check(simlink_t *sl, int slot, uint64_t t_ps, const char *what,
+                     sl_waitmon_t *w)
+{
+    uint64_t now = now_ms();
+    int i;
+
+    if (w->t0_ms == 0) {
+        w->t0_ms = now ? now : 1;
+        w->next_ms = w->t0_ms + wl_sec * 1000u;
+        w->clk0 = wl_clock ? wl_clock() : 0;
+        return;
+    }
+    if (now < w->next_ms) {
+        return;
+    }
+    w->next_ms = now + wl_sec * 1000u;
+    w->reported = 1;
+    wm_head(sl, slot, t_ps);
+    fprintf(wl_f, ": wartet seit %.1f s (%s)", (now - w->t0_ms) / 1000.0, what);
+    if (wl_clock) {
+        fprintf(wl_f, " seit takt=%llu", (unsigned long long)w->clk0);
+    }
+    fprintf(wl_f, "; andere:");
+    for (i = 0; i < SIMLINK_MAX_PARTS; i++) {
+        sl_part_t *p = &sl->shm->part[i];
+        uint32_t f;
+        if (i == slot) {
+            continue;
+        }
+        f = atomic_load_explicit(&p->flags, memory_order_acquire);
+        if (!(f & SL_F_ACTIVE)) {
+            continue;
+        }
+        fprintf(wl_f, " slot %d %s t=%.6f ms%s%s%s", i, type_name(sl->shm->type[i]),
+                atomic_load_explicit(&p->time_ps, memory_order_acquire) / 1e9,
+                atomic_load_explicit(&p->wait_until, memory_order_acquire) ? " [wartet selbst]" : "",
+                (f & SL_F_ERROR) ? " [fehler]" : "",
+                (f & SL_F_CLOCKMASTER) ? " [taktgeber]" : "");
+    }
+    fputc('\n', wl_f);
+}
+
+static void wm_end(simlink_t *sl, int slot, uint64_t t_ps, sl_waitmon_t *w)
+{
+    if (!w->reported) {
+        return;
+    }
+    wm_head(sl, slot, t_ps);
+    fprintf(wl_f, ": weiter nach %.1f s\n", (now_ms() - w->t0_ms) / 1000.0);
+}
+
+/* Warteschleife: einmal pro Runde statt spin() */
+#define WAIT_SPIN(sl, slot, t, what, n, w) \
+    do { \
+        spin(&(n)); \
+        if (wl_f != NULL && ((n) & 1023u) == 0) { \
+            wm_check((sl), (slot), (t), (what), &(w)); \
+        } \
+    } while (0)
+
 /* Plattformschicht: Speicher anlegen/oeffnen. *fresh = 1, wenn neu angelegt. */
 #ifdef _WIN32
 
@@ -185,6 +368,7 @@ simlink_t *simlink_open(const char *name, int bus, int create, uint8_t line_mask
     sl_shm_t *shm;
     int fresh;
 
+    waitlog_env();
     sl = calloc(1, sizeof(*sl));
     if (!sl) {
         return NULL;
@@ -477,6 +661,7 @@ static void append(simlink_t *sl, int slot, uint64_t t)
     uint64_t prog = atomic_load_explicit(&p->time_ps, memory_order_relaxed);
     unsigned n = 0;
     uint8_t wake_changed;
+    sl_waitmon_t wm = { 0, 0, 0, 0 };
 
     /* Regel: vor dem eigenen Fortschritt ist alles endgueltig. Ein spaeterer
        Eintrag mit kleinerer Zeit wuerde sie brechen (die anderen koennten den
@@ -535,8 +720,9 @@ static void append(simlink_t *sl, int slot, uint64_t t)
             break;
         }
         atomic_store_explicit(&p->time_ps, t, memory_order_release);
-        spin(&n);
+        WAIT_SPIN(sl, slot, t, "Ring voll, ein Leser ist zurueck", n, wm);
     }
+    wm_end(sl, slot, t, &wm);
     {
         sl_entry_t *e = &p->ring[head % SIMLINK_RING];
         e->time_ps = t;
@@ -606,6 +792,7 @@ static uint8_t read_impl(simlink_t *sl, int slot, uint64_t t_ps, uint8_t *data, 
     uint32_t pull = 0, d = 0;
     unsigned n = 0;
     int i, waited = 0;
+    sl_waitmon_t wm = { 0, 0, 0, 0 };
 
     if (own) {
         pull = ST_PULL(sl->cur_state[slot]);
@@ -619,11 +806,12 @@ static uint8_t read_impl(simlink_t *sl, int slot, uint64_t t_ps, uint8_t *data, 
             break;
         }
         waited = 1;
-        spin(&n);
+        WAIT_SPIN(sl, slot, t_ps, "lesen", n, wm);
     }
     if (waited) {
         sl->waits++;
     }
+    wm_end(sl, slot, t_ps, &wm);
     for (i = 0; i < SIMLINK_MAX_PARTS; i++) {
         sl_part_t *p = &shm->part[i];
         sl_entry_t e;
@@ -702,6 +890,7 @@ uint64_t simlink_wait_peers(simlink_t *sl, int slot, uint64_t above)
 {
     unsigned n = 0;
     int waited = 0;
+    sl_waitmon_t wm = { 0, 0, 0, 0 };
     for (;;) {
         int e = 0;
         uint64_t m = min_other(sl->shm, slot, &e);
@@ -709,10 +898,11 @@ uint64_t simlink_wait_peers(simlink_t *sl, int slot, uint64_t above)
             if (waited) {
                 sl->waits++;
             }
+            wm_end(sl, slot, above, &wm);
             return m;
         }
         waited = 1;
-        spin(&n);
+        WAIT_SPIN(sl, slot, above, "auf Fortschritt der anderen", n, wm);
     }
 }
 
@@ -783,6 +973,7 @@ int simlink_wait_change(simlink_t *sl, int slot, uint64_t t_from, uint8_t mask,
     uint64_t dl = deadline ? deadline : UINT64_MAX - 1;
     unsigned n = 0;
     int waited = 0, i;
+    sl_waitmon_t wm = { 0, 0, 0, 0 };
 
     /* erst alle Angaben und den Fortschritt, dann das Wartezeichen */
     atomic_store_explicit(&me->wait_scanned, 0, memory_order_release);
@@ -822,6 +1013,7 @@ int simlink_wait_change(simlink_t *sl, int slot, uint64_t t_from, uint8_t mask,
                 sl->waits++;
             }
             *t_change = wk;
+            wm_end(sl, slot, t_from, &wm);
             return 1;
         }
         if (m >= dl || err) {
@@ -829,10 +1021,11 @@ int simlink_wait_change(simlink_t *sl, int slot, uint64_t t_from, uint8_t mask,
                 sl->waits++;
             }
             *t_change = dl;
+            wm_end(sl, slot, t_from, &wm);
             return 0;
         }
         waited = 1;
-        spin(&n);
+        WAIT_SPIN(sl, slot, t_from, "auf Leitungsaenderung", n, wm);
     }
 }
 

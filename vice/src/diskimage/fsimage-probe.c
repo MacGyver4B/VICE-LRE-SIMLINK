@@ -426,11 +426,11 @@ static int disk_image_check_for_d8280(disk_image_t *image)
     image->sectors = NUM_SIDES_8280 * 32;   /* sector byte range, side in bit 5 */
     image->max_half_tracks = 0;
 
-    disk_image_check_log(image, "D8280");
+    disk_image_check_log(image, "D83");
     return 1;
 }
 
-/* HD-DOS images (8061/8062 floppy D61/D62, 8070 hard disk D68).  The size
+/* HD-DOS images (8061/8062 floppy D61/D62, 8070 hard disk D70).  The size
    alone is weak (DHD images can have nearly any size), so the volume label
    on track 0, sector 1 must be valid ($FF $FF, type 1, number of surfaces
    matching the size) or the start of the image must be empty (freshly
@@ -447,9 +447,9 @@ static int disk_image_check_for_hddos(disk_image_t *image)
         type = DISK_IMAGE_TYPE_D61; heads = 1; tracks = HD_FLOPPY_TRACKS - 1; name = "D61";
     } else if (blk == D62_FILE_SIZE) {
         type = DISK_IMAGE_TYPE_D62; heads = 2; tracks = HD_FLOPPY_TRACKS - 1; name = "D62";
-    } else if (blk > 0 && (blk % D68_FILE_SIZE_1) == 0 && blk / D68_FILE_SIZE_1 <= 4) {
-        type = DISK_IMAGE_TYPE_D68; heads = (unsigned int)(blk / D68_FILE_SIZE_1);
-        tracks = HD_DISK_CYLINDERS - 1; name = "D68";
+    } else if (blk > 0 && (blk % D70_FILE_SIZE_1) == 0 && blk / D70_FILE_SIZE_1 <= 4) {
+        type = DISK_IMAGE_TYPE_D70; heads = (unsigned int)(blk / D70_FILE_SIZE_1);
+        tracks = HD_DISK_CYLINDERS - 1; name = "D70";
     } else {
         return 0;
     }

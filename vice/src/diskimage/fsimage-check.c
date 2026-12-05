@@ -210,7 +210,7 @@ int fsimage_check_sector(const disk_image_t *image, unsigned int track,
             break;
         case DISK_IMAGE_TYPE_D61:
         case DISK_IMAGE_TYPE_D62:
-        case DISK_IMAGE_TYPE_D68:
+        case DISK_IMAGE_TYPE_D70:
             /* HD-DOS: head in bits 6-7, sector (from 0) in bits 0-5; the
                image is stored cylinder by cylinder, head by head */
             {

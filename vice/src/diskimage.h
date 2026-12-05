@@ -50,7 +50,7 @@
 #define D8280_FILE_SIZE   1025024        /* D82 image of a CBM 8280: 77 tracks, 2 sides, 26 sectors */
 #define D61_FILE_SIZE      796672        /* CBM 8061: 77 tracks, 19 zones, 1 side, 3112 sectors */
 #define D62_FILE_SIZE     1593344        /* CBM 8062: as 8061, 2 sides */
-#define D68_FILE_SIZE_1   2097152        /* CBM 8070 hard disk: 256 cylinders x 32 sectors, per surface */
+#define D70_FILE_SIZE_1   2097152        /* CBM 8070 hard disk: 256 cylinders x 32 sectors, per surface */
 #define D1M_FILE_SIZE      829440        /* D1M image, 81 tracks */
 #define D1M_FILE_SIZE_E    832680        /* D1M image, 81 tracks with errors */
 #define D2M_FILE_SIZE     1658880        /* D2M image, 81 tracks */
@@ -81,13 +81,14 @@
 #define DISK_IMAGE_TYPE_D8280 8280 /* CBM 8280 (8", IBM 2D), stored as .d82 */
 #define DISK_IMAGE_TYPE_D61 8061 /* CBM 8061, HD-DOS floppy, 1 side */
 #define DISK_IMAGE_TYPE_D62 8062 /* CBM 8062, HD-DOS floppy, 2 sides */
-#define DISK_IMAGE_TYPE_D68 8070 /* CBM 8070 hard disk part, HD-DOS, 1-4 surfaces */
+#define DISK_IMAGE_TYPE_D70 8070 /* CBM 8070 hard disk part, HD-DOS, 1-4 surfaces */
 #define DISK_IMAGE_TYPE_TAP 1531 /* FIXME: this is nonsense, rename and move elsewhere */
 #define DISK_IMAGE_TYPE_D1M 1000
 #define DISK_IMAGE_TYPE_D2M 2000
 #define DISK_IMAGE_TYPE_D4M 4000
 #define DISK_IMAGE_TYPE_DHD 4844 /* HD in ASCII for CMDHD */
 #define DISK_IMAGE_TYPE_D90 9000 /* D9090/D9060 */
+#define DISK_IMAGE_TYPE_D60 9060 /* only for creating: D90 image with D9060 parameters (4 heads) */
 
 struct fsimage_s;
 struct rawimage_s;

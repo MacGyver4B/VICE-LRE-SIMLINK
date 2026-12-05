@@ -1398,3 +1398,11 @@ int userport_get_device(void)
 {
     return 0;
 }
+
+/* simlink is not linked into vsid; the headless status bar asks for the
+   simlink time (-drivestatuslog) */
+int simlink_now(uint64_t *t_ps);
+int simlink_now(uint64_t *t_ps)
+{
+    return 0;
+}

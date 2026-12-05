@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "alarm.h"
+#include "archdep.h"
 #include "cmdline.h"
 #include "drive.h"
 #include "lib.h"
@@ -81,6 +82,12 @@ static uint64_t m2ps(CLOCK c)
 {
     unsigned __int128 x = (unsigned __int128)c * PS_PER_S / hz;
     return (uint64_t)((int64_t)(uint64_t)x + base_ps);
+}
+
+/* aktuelle simlink-Zeit fuer Protokolle (-drivestatuslog) */
+static uint64_t sl_now(void)
+{
+    return sl != NULL ? m2ps(maincpu_clk) : UINT64_MAX;
 }
 
 /* letzter Takt mit Zeit <= t */
@@ -396,6 +403,7 @@ static void sl_start(void)
         sl = NULL;
         return;
     }
+    simlink_set_now(sl_now);
     {
         static int atexit_done = 0;
         if (!atexit_done) {
@@ -530,7 +538,50 @@ int parallel_simlink_resources_init(void)
     return resources_register_int(resources_int);
 }
 
+/* -simlinkwaitlog / -simlinkwaittime: Warten auf andere Teilnehmer melden
+   (gilt fuer alle simlink-Busse des Prozesses, IEEE und IEC) */
+static char *wl_target = NULL;
+static unsigned wl_seconds = 5;
+
+static uint64_t wl_clock(void)
+{
+    return (uint64_t)maincpu_clk;
+}
+
+static void wl_apply(void)
+{
+    simlink_waitlog(wl_target, wl_seconds, archdep_program_name());
+    simlink_waitlog_clock(wl_clock);
+}
+
+static int set_waitlog(const char *param, void *extra)
+{
+    lib_free(wl_target);
+    wl_target = (param && *param) ? lib_strdup(param) : NULL;
+    wl_apply();
+    return 0;
+}
+
+static int set_waittime(const char *param, void *extra)
+{
+    int v = atoi(param);
+    if (v < 1) {
+        return -1;
+    }
+    wl_seconds = (unsigned)v;
+    if (wl_target != NULL) {
+        wl_apply();
+    }
+    return 0;
+}
+
 static const cmdline_option_t cmdline_options[] = {
+    { "-simlinkwaitlog", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      set_waitlog, NULL, NULL, NULL,
+      "<file>", "Report waits for other simlink participants longer than -simlinkwaittime seconds to <file> (- = stdout)" },
+    { "-simlinkwaittime", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      set_waittime, NULL, NULL, NULL,
+      "<seconds>", "Real time a simlink wait may last before it is reported (default 5)" },
     { "-ieeesimlink", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "IEEESimlink", NULL,
       "<name>", "Attach an external participant to the IEEE-488 bus via simlink shared memory (empty: off)" },

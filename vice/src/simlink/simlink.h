@@ -106,6 +106,22 @@ unsigned simlink_pulses(simlink_t *sl, int slot, int line);
 /* Statistik: Anzahl Lesevorgaenge, die warten mussten */
 uint64_t simlink_waits(simlink_t *sl);
 
+/* Warten melden: wartet ein Teilnehmer laenger als 'seconds' Sekunden
+   (Echtzeit, 0 = Vorgabe 5) auf die anderen, eine Zeile nach 'target'
+   (Dateiname, "-" = stdout, "stderr"; NULL/"" = aus), danach alle 'seconds'
+   Sekunden erneut und eine Zeile, wenn es weitergeht. 'who' benennt den
+   Teilnehmer in den Zeilen. Ohne Aufruf gilt die Umgebungsvariable
+   SIMLINK_WAITLOG (und SIMLINK_WAITTIME), beim ersten simlink_open gelesen.
+   Global fuer den Prozess. */
+void simlink_waitlog(const char *target, unsigned seconds, const char *who);
+/* Aktuelle simlink-Zeit des Prozesses (fuer Protokolle): ein Teilnehmer
+   meldet eine Funktion an, die seine Zeit in ps liefert; simlink_now()
+   liefert 0, solange keine angemeldet ist oder sie UINT64_MAX liefert. */
+void simlink_set_now(uint64_t (*fn)(void));
+int simlink_now(uint64_t *t_ps);
+/* optional: eigener Takt fuer die Zeilen (z. B. CPU-Takt des Emulators) */
+void simlink_waitlog_clock(uint64_t (*clk)(void));
+
 /* Startzeit eines Teilnehmers (nach attach: Zeit des langsamsten anderen).
    Eigene Zeitstempel muessen >= diesem Wert sein. */
 uint64_t simlink_start_time(simlink_t *sl, int slot);

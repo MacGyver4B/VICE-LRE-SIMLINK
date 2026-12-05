@@ -33,6 +33,7 @@
 #include "ciad.h"
 #include "debug.h"
 #include "drive.h"
+#include "ciatimer.h"
 #include "drivetypes.h"
 #include "iecbus.h"
 #include "iecdrive.h"
@@ -54,6 +55,11 @@ void cia1581_store(diskunit_context_t *ctxptr, uint16_t addr, uint8_t data)
 {
     ctxptr->cpu->cpu_last_data = data;
     ciacore_store(ctxptr->cia1581, addr, data);
+    if ((addr & 0x0f) == 0x0e && (data & 0x11) && drive_statlog_fn) {
+        /* timer A started or force-loaded: start value = latch */
+        drive_statlog(ctxptr, "fstimer",
+                      ctxptr->cia1581->ta->latch);
+    }
 }
 
 uint8_t cia1581_read(diskunit_context_t *ctxptr, uint16_t addr)
@@ -182,6 +188,7 @@ static void store_ciapb(cia_context_t *cia_context, CLOCK rclk, uint8_t byte)
         }
 
         iec_fast_drive_direction(byte & 0x20, cia1581p->number);
+        drive_statlog((diskunit_context_t *)(cia_context->context), "fs", (byte & 0x20) ? 1 : 0);
     }
 }
 

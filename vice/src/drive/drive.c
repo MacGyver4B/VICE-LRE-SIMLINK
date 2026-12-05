@@ -1065,6 +1065,39 @@ CLOCK drive_sync_main_clock(const drive_sync_snap_t *s, CLOCK dclk)
     return s->last_clk + (CLOCK)((need + s->sync_factor - 1) / s->sync_factor);
 }
 
+/* main CPU clock of the current drive clock: while the drive catches up
+   to exec_target_clk, map back from the end of the catch-up (stop_clk,
+   cycle_accum); outside of it the drive is in step with the main CPU */
+CLOCK drive_event_main_clock(diskunit_context_t *unit)
+{
+    drivecpu_context_t *cpu = unit->cpu;
+    CLOCK dclk = *unit->clk_ptr;
+    unsigned int sync = (unsigned int)unit->cpud->sync_factor;
+    unsigned __int128 back;
+
+    if (!cpu->exec_active || sync == 0 || dclk >= cpu->stop_clk) {
+        return cpu->exec_active ? cpu->exec_target_clk : maincpu_clk;
+    }
+    back = ((unsigned __int128)(cpu->stop_clk - dclk - 1) * 65536u + cpu->cycle_accum) / sync;
+    if (back > cpu->exec_target_clk) {
+        return 0;
+    }
+    return cpu->exec_target_clk - (CLOCK)back;
+}
+
+void (*drive_statlog_fn)(unsigned int unit, unsigned int drive,
+                         const char *what, int value,
+                         CLOCK main_clk, CLOCK drive_clk) = NULL;
+
+void drive_statlog(diskunit_context_t *unit, const char *what, int value)
+{
+    if (drive_statlog_fn == NULL || unit == NULL) {
+        return;
+    }
+    drive_statlog_fn(unit->mynumber, 0, what, value,
+                     drive_event_main_clock(unit), *unit->clk_ptr);
+}
+
 #define DRIVE_EXT_SYNC_MAX 2
 static void (*drive_ext_sync_hooks[DRIVE_EXT_SYNC_MAX])(CLOCK clk_value);
 static int drive_ext_sync_count = 0;

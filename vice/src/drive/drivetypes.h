@@ -83,6 +83,11 @@ typedef struct drivecpu_context_s {
     CLOCK stop_clk;
 
     CLOCK cycle_accum;
+
+    /* main CPU clock the drive is catching up to, valid while exec_active
+       (used to map a drive clock to its main clock, -drivestatuslog) */
+    CLOCK exec_target_clk;
+    int exec_active;
 #if USE_MMU_TRANSLATE
     uint8_t *d_bank_base;
     unsigned int d_bank_start;

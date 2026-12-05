@@ -3297,8 +3297,7 @@ static int format_cmd(int nargs, char **args)
                 disk_type = DISK_IMAGE_TYPE_D4M;
             } else if (strcmp(args[2], "d90") == 0) {
                 disk_type = DISK_IMAGE_TYPE_D90;
-            } else if (strcmp(args[2], "d83") == 0
-                       || strcmp(args[2], "d8280") == 0) {   /* d8280: old name */
+            } else if (strcmp(args[2], "d83") == 0) {
                 /* D82 image with the parameters of the 8280 (file stays .d82) */
                 disk_type = DISK_IMAGE_TYPE_D8280;
             } else if (strcmp(args[2], "d60") == 0) {

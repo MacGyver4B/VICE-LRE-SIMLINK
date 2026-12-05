@@ -197,6 +197,9 @@ ui_jam_action_t ui_jam_dialog(const char *format, ...)
 
     lib_free(buffer);
 
+    /* JAM flag is already set here: log it with the exact clock */
+    uistatusbar_check_jam();
+
     /* the headless UI ignores this */
     return MACHINE_JAM_ACTION_QUIT; /* quit emulator */
 }

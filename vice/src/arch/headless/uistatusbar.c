@@ -50,9 +50,63 @@
 
 #include <stdio.h>
 #include <stdbool.h>
+#include <string.h>
 
+#include "cmdline.h"
+#include "log.h"
+#include "maincpu.h"
 #include "uiapi.h"
 #include "uistatusbar.h"
+
+
+/* -drivestatuslog <file>: write every change of drive track/side and LED
+   reported to the status bar as one line, with the main CPU clock:
+     @<clk> <unit>:<drive> track <half track> <track> side <side>
+     @<clk> <unit>:<drive> led <pwm1> <pwm2>
+   The status bar is updated once per frame, so changes within a frame are
+   merged and the clock is that of the frame.  Without the option nothing
+   is written. */
+static FILE *ds_log = NULL;
+
+static int ds_log_set(const char *param, void *extra)
+{
+    if (ds_log != NULL && ds_log != stdout) {
+        fclose(ds_log);
+    }
+    ds_log = NULL;
+    if (param == NULL || *param == 0) {
+        return 0;
+    }
+    if (strcmp(param, "-") == 0) {
+        ds_log = stdout;
+    } else {
+        ds_log = fopen(param, "w");
+        if (ds_log == NULL) {
+            log_error(LOG_DEFAULT, "-drivestatuslog: cannot open '%s'.", param);
+            return -1;
+        }
+    }
+    setvbuf(ds_log, NULL, _IOLBF, 0);
+    return 0;
+}
+
+static const cmdline_option_t ds_cmdline_options[] =
+{
+    { "-drivestatuslog", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      ds_log_set, NULL, NULL, NULL,
+      "<file>", "Write drive track/side and LED changes with the main CPU clock to <file> (- = stdout)" },
+    CMDLINE_LIST_END
+};
+
+int uistatusbar_cmdline_options_init(void)
+{
+    return cmdline_register_options(ds_cmdline_options);
+}
+
+void uistatusbar_shutdown(void)
+{
+    ds_log_set(NULL, NULL);
+}
 
 
 /** \brief Statusbar API function to register an elapsed time.
@@ -214,7 +268,12 @@ void ui_display_drive_led(unsigned int drive_number,
                           unsigned int pwm1,
                           unsigned int led_pwm2)
 {
-    /* printf("%s\n", __func__); */
+    if (ds_log == NULL) {
+        return;
+    }
+    fprintf(ds_log, "@%llu %u:%u led %u %u\n",
+            (unsigned long long)maincpu_clk, drive_number + 8, drive_base,
+            pwm1, led_pwm2);
 }
 
 
@@ -234,7 +293,13 @@ void ui_display_drive_track(unsigned int drive_number,
                             unsigned int half_track_number,
                             unsigned int drive_side)
 {
-    /* printf("%s\n", __func__); */
+    if (ds_log == NULL) {
+        return;
+    }
+    fprintf(ds_log, "@%llu %u:%u track %u %u.%u side %u\n",
+            (unsigned long long)maincpu_clk, drive_number + 8, drive_base,
+            half_track_number, half_track_number / 2,
+            (half_track_number & 1) ? 5u : 0u, drive_side);
 }
 
 

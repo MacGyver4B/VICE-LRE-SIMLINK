@@ -121,7 +121,7 @@ static int fsimage_create_dxx(disk_image_t *image)
             size = D9090_FILE_SIZE;
             break;
         case DISK_IMAGE_TYPE_D60:
-            /* D90 image with the D9060 geometry (4 heads), still .d90 */
+            /* D9060 image (.d60): D90 geometry with 4 heads */
             size = D9060_FILE_SIZE;
             break;
         case DISK_IMAGE_TYPE_G64:

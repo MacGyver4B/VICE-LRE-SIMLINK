@@ -396,8 +396,8 @@ const command_t command_list[] = {
       "`d64' (both VC1541/2031), `g64' (VC1541/2031,\n"
       "but in GCR coding), `d67' (2040 DOS1), `d71' (VC1571), `g71' (VC1571,\n"
       "but in GCR coding), `d81' (VC1581), `d80' (CBM8050), `d82' (CBM8250),\n"
-      "`d83' (.d82 with 8280 parameters), `d90' (D9090), `d60' (.d90 with\n"
-      "D9060 parameters), `d61'/`d62' (8061/8062) or `d70' (8070 hard disk).\n"
+      "`d83' (CBM8280), `d90' (D9090), `d60' (D9060), `d61'/`d62'\n"
+      "(8061/8062) or `d70' (8070 hard disk).\n"
       "Otherwise, format the disk in the current unit, if any.",
       1, 4,
       format_cmd },
@@ -3298,10 +3298,10 @@ static int format_cmd(int nargs, char **args)
             } else if (strcmp(args[2], "d90") == 0) {
                 disk_type = DISK_IMAGE_TYPE_D90;
             } else if (strcmp(args[2], "d83") == 0) {
-                /* D82 image with the parameters of the 8280 (file stays .d82) */
+                /* 8280 image (.d83) */
                 disk_type = DISK_IMAGE_TYPE_D8280;
             } else if (strcmp(args[2], "d60") == 0) {
-                /* D90 image with the parameters of the D9060 (file stays .d90) */
+                /* D9060 image (.d60) */
                 disk_type = DISK_IMAGE_TYPE_D60;
             } else if (strcmp(args[2], "d61") == 0) {
                 disk_type = DISK_IMAGE_TYPE_D61;

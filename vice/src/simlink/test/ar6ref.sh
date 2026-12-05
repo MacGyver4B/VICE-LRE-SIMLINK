@@ -20,8 +20,7 @@
 # streut die Dauer (Autostart-Zufallsverzoegerung).
 #
 # Gegenprobe mit unveraendertem VICE (main): gleiche Takte, gleiches
-# Verhalten. AR6 verwirft nach seinem Schnell-LOAD den Tastaturpuffer und
-# gibt READY nicht ueber $A474 aus (beides auch im unveraenderten VICE).
+# Verhalten. AR6 gibt READY nicht ueber $A474 aus.
 #
 # Messung: Takte des C64 vom Kernal-Einsprung SAVE ($FFD8) bzw. LOAD ($FFD5)
 # bis zum Ruecksprung in den BASIC-Befehl ($E162 bzw. $E178), per
@@ -32,9 +31,8 @@
 # den gepatchten AR6-Versionen (atomcode, ar60m..) laeuft die Uhr im
 # Direktmodus absichtlich zu schnell.
 #
-# Die Quelldatei wird per -autoload in den Speicher gelegt (kein LOAD von
-# einem zweiten Laufwerk: AR6 verwirft nach seinem Schnell-LOAD den
-# restlichen Tastaturpuffer).
+# Die Quelldatei wird per -autoload in den Speicher gelegt (kein zweites
+# Laufwerk noetig).
 set -e
 
 crt=; dtype=1571; mode=1571; op=save; prg=; blocks=91; fill=0; work=
@@ -62,7 +60,9 @@ crt=$(cd "$(dirname "$crt")" && pwd)/$(basename "$crt")
 if [ -n "$prg" ]; then
     cp "$prg" src.prg
 else
-    python3 -I -c "import os,sys; n=int(sys.argv[1])*254-2; open('src.prg','wb').write(bytes([1,8])+os.urandom(n))" "$blocks"
+    # gueltige BASIC-Zeile "10 REM" + Programmende, dahinter Zufallsbytes
+    # (reine Zufallsbytes haengen BASIC beim Verketten nach einem LOAD auf)
+    python3 -I -c "import random,sys; n=int(sys.argv[1])*254-2; h=bytes([1,8, 7,8,10,0,0x8f,0, 0,0]); r=random.Random(1); open('src.prg','wb').write(h+bytes(r.randrange(256) for _ in range(n-len(h)+2)))" "$blocks"
 fi
 
 # Ziel-Image, frisch

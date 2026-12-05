@@ -26,4 +26,5 @@ EXTRA_DIST = \
 	test/check.sh \
 	test/sltest.c \
 	test/run.sh \
-	test/ar6ref.sh
+	test/ar6ref.sh \
+	test/ser-vergleich.sh

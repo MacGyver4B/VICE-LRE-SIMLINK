@@ -35,7 +35,7 @@
  *  - the DOS part of the ROM runs on the emulated 6502 as it is,
  *  - the CU part is replaced by a small stub (custub.a65) that writes to
  *    a trap port; the jobs are then carried out on the disk images
- *    (D61/D62 on the floppy drives, D68 on the 8070 hard disk),
+ *    (D61/D62 on the floppy drives, D70 on the 8070 hard disk),
  *  - the IEEE-488 interface (6522 at $A000, 6520s at $6000 and $4000 and
  *    the outboard handshake logic) is emulated at signal level.
  * There is no sequencer, no DMA chip and no NMI (the NMI only refreshes
@@ -547,7 +547,7 @@ int hd806x_image_attach(disk_image_t *image, unsigned int unit, unsigned int dri
     switch (image->type) {
         case DISK_IMAGE_TYPE_D61:
         case DISK_IMAGE_TYPE_D62:
-        case DISK_IMAGE_TYPE_D68:
+        case DISK_IMAGE_TYPE_D70:
             break;
         default:
             return -1;

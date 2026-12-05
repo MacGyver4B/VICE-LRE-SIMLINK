@@ -75,7 +75,7 @@ static disk_image_type_t disk_image_types[] = {
     { "d80", DISK_IMAGE_TYPE_D80 },
     { "d81", DISK_IMAGE_TYPE_D81 },
     { "d82", DISK_IMAGE_TYPE_D82 },
-    { "d8280", DISK_IMAGE_TYPE_D8280 },
+    { "d82 (8280)", DISK_IMAGE_TYPE_D8280 },
     { "d61", DISK_IMAGE_TYPE_D61 },
     { "d62", DISK_IMAGE_TYPE_D62 },
     { "d68", DISK_IMAGE_TYPE_D68 },
@@ -229,7 +229,7 @@ static const char *get_ext_by_image_type(int type)
 
     for (i = 0; disk_image_types[i].name != NULL; i++) {
         if (disk_image_types[i].id == type) {
-            /* the name may carry a note after the extension, e.g. "d82 (note)" */
+            /* the name may carry a note after the extension, "d82 (8280)" */
             n = strcspn(disk_image_types[i].name, " ");
             if (n >= sizeof(ext)) {
                 n = sizeof(ext) - 1;

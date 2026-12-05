@@ -96,6 +96,12 @@ static uint64_t m2ps(CLOCK c)
     return (uint64_t)((int64_t)(uint64_t)x + base_ps);
 }
 
+/* aktuelle simlink-Zeit fuer Protokolle (-drivestatuslog) */
+static uint64_t sl_now(void)
+{
+    return sl != NULL ? m2ps(maincpu_clk) : UINT64_MAX;
+}
+
 /* letzter Takt des Rechners mit Zeit <= t */
 static CLOCK ps2m_floor(uint64_t t)
 {
@@ -411,6 +417,7 @@ static void sl_start(void)
         sl = NULL;
         return;
     }
+    simlink_set_now(sl_now);
     {
         static int atexit_done = 0;
         if (!atexit_done) {

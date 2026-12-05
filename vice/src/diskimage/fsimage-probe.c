@@ -408,7 +408,7 @@ static int disk_image_check_for_d82(disk_image_t *image)
     return 1;
 }
 
-/* CBM 8280: a .d82 file with 77 tracks x 2 sides x 26 sectors.  The size
+/* CBM 8280: a .d83 file (older ones: .d82) with 77 tracks x 2 sides x 26 sectors.  The size
    alone tells it apart from a 8250 D82.  Whether the disk is formatted is
    checked when the drive reads the parameter block (track 0, sector 1). */
 static int disk_image_check_for_d8280(disk_image_t *image)
@@ -858,7 +858,9 @@ static int disk_image_check_for_d90(disk_image_t *image)
     image->type = DISK_IMAGE_TYPE_D90;
     image->max_half_tracks = 0;
 
-    disk_image_check_log(image, "D90");
+    /* D9060 images are named D60 (own extension .d60, older ones in a .d90
+       are recognised by their size) */
+    disk_image_check_log(image, (image->sectors == 4 * 32) ? "D60" : "D90");
     return 1;
 }
 

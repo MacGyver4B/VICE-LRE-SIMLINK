@@ -1,0 +1,108 @@
+/*
+ * kff2hle-dummy.c - Stand-in for the KFF2 firmware library.
+ *
+ * Used until the HLE build of MacGyver4B/KungFuFlash2 exists.  It does
+ * what the real firmware does after power-on (Ultimax, ID $2A), shows one
+ * message in the launcher and then only logs the events it gets.
+ *
+ * This file is part of VICE, the Versatile Commodore Emulator.
+ * See README for copyright notice.
+ */
+
+#include "vice.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "kff2hle-api.h"
+
+#define CMD_NONE     0x00
+#define CMD_MESSAGE  0x01
+#define KFF_ID_VALUE 0x2a
+
+static uint8_t ram[KFF2HLE_RAM_SIZE];
+static uint8_t buf[KFF2HLE_BUF_SIZE];
+
+unsigned int kff2hle_api_version(void)
+{
+    return KFF2HLE_API_VERSION;
+}
+
+uint8_t *kff2hle_ram(void)
+{
+    return ram;
+}
+
+uint8_t *kff2hle_buf(void)
+{
+    return buf;
+}
+
+const uint8_t *kff2hle_launcher(void)
+{
+    return NULL;    /* the real launcher comes with the firmware library */
+}
+
+static void set_command(uint8_t cmd)
+{
+    ram[4] = ram[5] = ram[6] = ram[7] = 0;
+    ram[1] = cmd;
+}
+
+/* ASCII to PETSCII for the launcher's lower case character set */
+static uint8_t petscii(char c)
+{
+    if (c >= 'a' && c <= 'z') {
+        return (uint8_t)(c - 'a' + 'A');
+    }
+    if (c >= 'A' && c <= 'Z') {
+        return (uint8_t)(c - 'A' + 0xc1);
+    }
+    return (uint8_t)c;
+}
+
+void kff2hle_main(const kff2hle_host_t *host)
+{
+    static const char text[] = "KFF2-HLE: Attrappe, keine Firmware";
+    char line[80];
+    size_t i, len = strlen(text) + 1;
+    unsigned int ev;
+
+    /* kff_init() */
+    host->crt_control(KFF2HLE_CRT_ULTIMAX | KFF2HLE_LED_ON);
+    ram[9] = KFF_ID_VALUE;
+    set_command(CMD_NONE);
+    host->log("dummy firmware started");
+
+    /* wait until the launcher runs, then send one message */
+    ev = host->wait(KFF2HLE_EV_TIMER, host->clk() + host->cycles_per_second / 2);
+    if (ev & KFF2HLE_EV_QUIT) {
+        return;
+    }
+    buf[0] = (uint8_t)len;
+    buf[1] = (uint8_t)(len >> 8);
+    for (i = 0; i + 1 < len; i++) {
+        buf[2 + i] = petscii(text[i]);
+    }
+    buf[2 + i] = 0;
+    set_command(CMD_MESSAGE);
+
+    for (;;) {
+        ev = host->wait(KFF2HLE_EV_COMMAND | KFF2HLE_EV_BUTTON | KFF2HLE_EV_C64RESET
+                        | KFF2HLE_EV_PLUG, 0);
+        if (ev & KFF2HLE_EV_QUIT) {
+            host->log("dummy firmware: quit");
+            return;
+        }
+        snprintf(line, sizeof line, "events $%02x at clk %llu: $DE01=$%02x buttons=$%x plugged=%d",
+                 ev, (unsigned long long)host->clk(), ram[1], host->buttons(), host->plugged());
+        host->log(line);
+        if (ev & KFF2HLE_EV_C64RESET) {
+            host->crt_control(KFF2HLE_CRT_ULTIMAX | KFF2HLE_LED_ON);
+            set_command(CMD_NONE);
+        }
+        if ((ev & KFF2HLE_EV_BUTTON) && (host->buttons() & KFF2HLE_BTN_RESET)) {
+            host->c64_reset();
+        }
+    }
+}

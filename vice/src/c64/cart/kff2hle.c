@@ -45,6 +45,7 @@
 #include "export.h"
 #include "interrupt.h"
 #include "kff2hle-api.h"
+#include "kff2hle-ui.h"
 #include "kff2hle.h"
 #include "lib.h"
 #include "log.h"
@@ -93,6 +94,29 @@ static uint8_t *act_crt = NULL;
 static uint32_t act_crt_len = 0;
 
 static void kff2_apply_mode(void);
+
+/* time since power-on, does not restart at a C64 reset */
+static uint64_t kff2_now(void)
+{
+    return (uint64_t)maincpu_clk_reset_base + (uint64_t)maincpu_clk;
+}
+
+/* (re)arm the alarm for the firmware deadline (in kff2_now() units) */
+static void kff2_arm_alarm(void)
+{
+    CLOCK at;
+
+    if (!fw_started || fw_finished || fw_wait_until == 0) {
+        alarm_unset(fw_alarm);
+        return;
+    }
+    if (fw_wait_until <= kff2_now()) {
+        at = maincpu_clk + 1;
+    } else {
+        at = (CLOCK)(fw_wait_until - (uint64_t)maincpu_clk_reset_base);
+    }
+    alarm_set(fw_alarm, at);
+}
 
 /* ------------------------------------------------------------------------- */
 /* firmware thread and hand-over                                             */
@@ -149,17 +173,7 @@ static void fw_after_run(void)
         act_mode = -1;
         kff2_apply_mode();
     }
-    if (fw_finished) {
-        alarm_unset(fw_alarm);
-    } else if (fw_wait_until != 0) {
-        CLOCK at = (CLOCK)fw_wait_until;
-        if (at <= maincpu_clk) {
-            at = maincpu_clk + 1;
-        }
-        alarm_set(fw_alarm, at);
-    } else {
-        alarm_unset(fw_alarm);
-    }
+    kff2_arm_alarm();
     if (act_crt != NULL) {
         interrupt_maincpu_trigger_trap(kff2_attach_trap, NULL);
     }
@@ -199,7 +213,7 @@ static void fw_event(unsigned int events)
 static void fw_alarm_handler(CLOCK offset, void *data)
 {
     alarm_unset(fw_alarm);
-    if (fw_wait_until != 0 && maincpu_clk >= fw_wait_until) {
+    if (fw_wait_until != 0 && kff2_now() >= fw_wait_until) {
         fw_event(KFF2HLE_EV_TIMER);
     }
 }
@@ -209,7 +223,7 @@ static void fw_alarm_handler(CLOCK offset, void *data)
 
 static uint64_t host_clk(void)
 {
-    return (uint64_t)maincpu_clk;
+    return kff2_now();
 }
 
 static unsigned int host_buttons(void)
@@ -629,6 +643,16 @@ void kff2hle_reset(void)
         return;
     }
     kff2_apply_mode();
+}
+
+/* Every machine reset, plugged or not (the KFF2 keeps running): the main
+   clock restarted, so the alarm is set again; the firmware sees the reset. */
+void kff2hle_machine_reset(void)
+{
+    if (!fw_started || fw_finished) {
+        return;
+    }
+    kff2_arm_alarm();
     fw_event(KFF2HLE_EV_C64RESET);
 }
 
@@ -675,6 +699,18 @@ int kff2hle_led(void)
     return kff2_plugged && kff2_led;
 }
 
+static int kff2_ui_state(void)
+{
+    return (fw_started && !fw_finished ? KFF2HLE_UI_ACTIVE : 0)
+           | (kff2_plugged ? KFF2HLE_UI_PLUGGED : 0)
+           | (kff2_plugged && kff2_led ? KFF2HLE_UI_LED : 0);
+}
+
+static const kff2hle_ui_t kff2_ui = {
+    kff2hle_button,
+    kff2_ui_state
+};
+
 /* ------------------------------------------------------------------------- */
 /* resources and command line                                                */
 
@@ -692,11 +728,13 @@ static const resource_string_t resources_string[] = {
 
 int kff2hle_resources_init(void)
 {
+    kff2hle_ui = &kff2_ui;
     return resources_register_string(resources_string);
 }
 
 void kff2hle_resources_shutdown(void)
 {
+    kff2hle_ui = NULL;
     fw_stop();
     if (kff2_sd != NULL) {
         fclose(kff2_sd);

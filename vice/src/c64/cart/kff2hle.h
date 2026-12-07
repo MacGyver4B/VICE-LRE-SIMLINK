@@ -19,6 +19,7 @@ int kff2hle_bin_attach(const char *filename, uint8_t *rawcart);
 void kff2hle_config_setup(uint8_t *rawcart);
 void kff2hle_config_init(void);
 void kff2hle_reset(void);
+void kff2hle_machine_reset(void);
 void kff2hle_detach(void);
 
 int kff2hle_resources_init(void);

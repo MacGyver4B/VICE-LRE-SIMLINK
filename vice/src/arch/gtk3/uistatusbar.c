@@ -80,6 +80,7 @@
 #include "hotkeys.h"
 #include "joyport.h"
 #include "joystickmenupopup.h"
+#include "kff2hle-ui.h"
 #include "kbddebugwidget.h"
 #include "keyboard.h"
 #include "lib.h"
@@ -1961,6 +1962,146 @@ static GtkWidget *ui_drive_menu_create(gint unit, gint drive)
 }
 
 
+
+/*****************************************************************************
+ *  Kung Fu Flash 2 (HLE): LED and the three buttons of the module          *
+ ****************************************************************************/
+
+/** \brief  KFF2 widget of each status bar (NULL if none) */
+static GtkWidget *kff2_widgets[MAX_STATUS_BARS];
+static GtkWidget *kff2_leds[MAX_STATUS_BARS];
+static guint kff2_timer = 0;
+static int kff2_last_state = -1;
+
+/** \brief  Draw the status LED of the KFF2 */
+static gboolean kff2_led_draw_cb(GtkWidget *widget, cairo_t *cr, gpointer data)
+{
+    int w = gtk_widget_get_allocated_width(widget);
+    int h = gtk_widget_get_allocated_height(widget);
+    int st = kff2hle_ui != NULL ? kff2hle_ui->state() : 0;
+    double r = (w < h ? w : h) / 2.0 - 1.0;
+
+    if (st & KFF2HLE_UI_LED) {
+        cairo_set_source_rgb(cr, 0.1, 0.9, 0.1);
+    } else if (st & KFF2HLE_UI_PLUGGED) {
+        cairo_set_source_rgb(cr, 0.1, 0.25, 0.1);
+    } else {
+        cairo_set_source_rgb(cr, 0.3, 0.3, 0.3);    /* unplugged */
+    }
+    cairo_arc(cr, w / 2.0, h / 2.0, r, 0, 2 * G_PI);
+    cairo_fill(cr);
+    return FALSE;
+}
+
+/** \brief  Button pressed or released: pass it to the module */
+static void kff2_button_event(unsigned int button, int pressed)
+{
+    if (kff2hle_ui == NULL) {
+        return;
+    }
+    mainlock_obtain();
+    kff2hle_ui->button(button, pressed);
+    mainlock_release();
+}
+
+static gboolean kff2_button_press_cb(GtkWidget *widget, GdkEvent *event, gpointer data)
+{
+    if (((GdkEventButton *)event)->button == GDK_BUTTON_PRIMARY) {
+        kff2_button_event((unsigned int)GPOINTER_TO_INT(data), 1);
+    }
+    return FALSE;
+}
+
+static gboolean kff2_button_release_cb(GtkWidget *widget, GdkEvent *event, gpointer data)
+{
+    if (((GdkEventButton *)event)->button == GDK_BUTTON_PRIMARY) {
+        kff2_button_event((unsigned int)GPOINTER_TO_INT(data), 0);
+    }
+    return FALSE;
+}
+
+/** \brief  Periodic update: show the widget while a KFF2 is active, LED */
+static gboolean kff2_timer_cb(gpointer data)
+{
+    int st = kff2hle_ui != NULL ? kff2hle_ui->state() : 0;
+    int i;
+
+    if (st == kff2_last_state) {
+        return G_SOURCE_CONTINUE;
+    }
+    kff2_last_state = st;
+    for (i = 0; i < MAX_STATUS_BARS; i++) {
+        if (kff2_widgets[i] == NULL) {
+            continue;
+        }
+        if (st & KFF2HLE_UI_ACTIVE) {
+            gtk_widget_show(kff2_widgets[i]);
+        } else {
+            gtk_widget_hide(kff2_widgets[i]);
+        }
+        gtk_widget_queue_draw(kff2_leds[i]);
+    }
+    return G_SOURCE_CONTINUE;
+}
+
+static void kff2_widget_destroy_cb(GtkWidget *widget, gpointer data)
+{
+    int i = GPOINTER_TO_INT(data);
+
+    kff2_widgets[i] = NULL;
+    kff2_leds[i] = NULL;
+}
+
+/** \brief  Create the KFF2 widget: LED, name, Menu/Special/Reset buttons */
+static GtkWidget *kff2_widget_create(int bar)
+{
+    static const struct {
+        const char *label;
+        const char *tooltip;
+        unsigned int button;
+    } buttons[] = {
+        { "Menu",    "KFF2 menu button: back to the launcher", 1 },
+        { "Special", "KFF2 special button (e.g. next disk image; hold for the first one)", 2 },
+        { "Reset",   "KFF2 reset button", 4 },
+    };
+    GtkWidget *grid = gtk_grid_new();
+    GtkWidget *led = gtk_drawing_area_new();
+    GtkWidget *label = gtk_label_new("KFF2");
+    int i;
+
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 4);
+    gtk_widget_set_valign(grid, GTK_ALIGN_START);
+    gtk_widget_set_size_request(led, 12, 12);
+    gtk_widget_set_valign(led, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(led, "KFF2 status LED (grey: unplugged, a module from the launcher is running)");
+    g_signal_connect(led, "draw", G_CALLBACK(kff2_led_draw_cb), NULL);
+    gtk_grid_attach(GTK_GRID(grid), label, 0, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), led, 1, 0, 1, 1);
+    for (i = 0; i < 3; i++) {
+        GtkWidget *b = gtk_button_new_with_label(buttons[i].label);
+        gtk_widget_set_tooltip_text(b, buttons[i].tooltip);
+        gtk_widget_set_focus_on_click(b, FALSE);
+        gtk_widget_set_can_focus(b, FALSE);
+        g_signal_connect(b, "button-press-event",
+                         G_CALLBACK(kff2_button_press_cb), GINT_TO_POINTER(buttons[i].button));
+        g_signal_connect(b, "button-release-event",
+                         G_CALLBACK(kff2_button_release_cb), GINT_TO_POINTER(buttons[i].button));
+        gtk_grid_attach(GTK_GRID(grid), b, 2 + i, 0, 1, 1);
+    }
+    /* children visible, the grid itself only while a KFF2 is active */
+    gtk_widget_show_all(grid);
+    gtk_widget_hide(grid);
+    gtk_widget_set_no_show_all(grid, TRUE);
+    kff2_widgets[bar] = grid;
+    kff2_leds[bar] = led;
+    g_signal_connect(grid, "destroy", G_CALLBACK(kff2_widget_destroy_cb), GINT_TO_POINTER(bar));
+    if (kff2_timer == 0) {
+        kff2_timer = g_timeout_add(100, kff2_timer_cb, NULL);
+    }
+    kff2_last_state = -1;
+    return grid;
+}
+
 /** \brief  Create volume button for the status bar
  *
  * \return  GtkVolumeButton
@@ -2828,6 +2969,11 @@ GtkWidget *ui_statusbar_create(int window_identity)
     }
     if (drive_units != NULL) {
         statusbar_append_widget(i, drive_units, TRUE);
+    }
+    /* Kung Fu Flash 2 (HLE), only C64 and C128 */
+    if (machine_class == VICE_MACHINE_C64 || machine_class == VICE_MACHINE_C64SC
+        || machine_class == VICE_MACHINE_C128 || machine_class == VICE_MACHINE_SCPU64) {
+        statusbar_append_widget(i, kff2_widget_create(i), TRUE);
     }
     if (volume != NULL) {
         statusbar_append_widget_end(i, volume);

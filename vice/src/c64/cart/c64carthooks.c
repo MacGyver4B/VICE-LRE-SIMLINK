@@ -2428,6 +2428,9 @@ void cartridge_reset(void)
 {
     cart_unset_alarms();
 
+    /* KFF2 (HLE) keeps running while unplugged, it sees every reset */
+    kff2hle_machine_reset();
+
     cart_reset_memptr();
 
     /* "IO Slot" */

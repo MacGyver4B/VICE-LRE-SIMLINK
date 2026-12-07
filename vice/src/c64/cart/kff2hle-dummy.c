@@ -12,6 +12,7 @@
 #include "vice.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "kff2hle-api.h"
@@ -67,6 +68,7 @@ void kff2hle_main(const kff2hle_host_t *host)
     char line[80];
     size_t i, len = strlen(text) + 1;
     unsigned int ev;
+    unsigned int counter = 0;     /* state that must survive unplugging */
 
     /* kff_init() */
     host->crt_control(KFF2HLE_CRT_ULTIMAX | KFF2HLE_LED_ON);
@@ -101,8 +103,41 @@ void kff2hle_main(const kff2hle_host_t *host)
             host->crt_control(KFF2HLE_CRT_ULTIMAX | KFF2HLE_LED_ON);
             set_command(CMD_NONE);
         }
-        if ((ev & KFF2HLE_EV_BUTTON) && (host->buttons() & KFF2HLE_BTN_RESET)) {
+        /* test path: special button starts the CRT named in KFF2HLE_DUMMY_CRT
+           (stands for "CRT selected in the launcher") */
+        if ((ev & KFF2HLE_EV_BUTTON) && (host->buttons() & KFF2HLE_BTN_SPECIAL)) {
+            const char *name = getenv("KFF2HLE_DUMMY_CRT");
+            FILE *f = name != NULL ? fopen(name, "rb") : NULL;
+            if (f != NULL) {
+                size_t n = fread(buf, 1, sizeof buf, f);
+                fclose(f);
+                snprintf(line, sizeof line, "start CRT %s (%u bytes): %d", name,
+                         (unsigned int)n, host->cartridge_attach(buf, (uint32_t)n));
+                host->log(line);
+                counter++;
+            }
+        }
+        /* menu button: like restart_to_menu(), back into the launcher */
+        if ((ev & KFF2HLE_EV_BUTTON) && (host->buttons() & KFF2HLE_BTN_MENU)) {
+            snprintf(line, sizeof line, "menu: plugged=%d, CRT starts so far %u (state kept)",
+                     host->plugged(), counter);
+            host->log(line);
+            host->crt_control(KFF2HLE_CRT_ULTIMAX | KFF2HLE_LED_ON);
+            set_command(CMD_NONE);
             host->c64_reset();
+        }
+        if ((ev & KFF2HLE_EV_BUTTON) && (host->buttons() & KFF2HLE_BTN_RESET)) {
+            /* like the loader: reset, then wait 300 ms (time runs on) */
+            uint64_t t0 = host->clk();
+            host->c64_reset();
+            ev = host->wait(KFF2HLE_EV_TIMER, t0 + host->cycles_per_second * 3 / 10);
+            snprintf(line, sizeof line, "300 ms after reset: events $%02x, clk %llu (+%llu)",
+                     ev, (unsigned long long)host->clk(),
+                     (unsigned long long)(host->clk() - t0));
+            host->log(line);
+            if (ev & KFF2HLE_EV_QUIT) {
+                return;
+            }
         }
     }
 }

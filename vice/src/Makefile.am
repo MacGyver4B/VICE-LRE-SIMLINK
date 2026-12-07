@@ -213,6 +213,7 @@ noinst_HEADERS = \
 	lib.h \
 	log.h \
 	machine-bus.h \
+	kff2hle-ui.h \
 	machine-drive.h \
 	machine-printer.h \
 	machine-video.h \

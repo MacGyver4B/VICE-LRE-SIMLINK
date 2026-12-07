@@ -133,6 +133,10 @@ libc64cart_a_SOURCES = \
 	isepic.c \
 	isepic.h \
 	kcs.c \
+	kff2hle.c \
+	kff2hle.h \
+	kff2hle-api.h \
+	kff2hle-dummy.c \
 	kcs.h \
 	kingsoft.c \
 	kingsoft.h \

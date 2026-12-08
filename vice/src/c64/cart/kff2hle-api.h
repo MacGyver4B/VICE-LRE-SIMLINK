@@ -32,7 +32,8 @@
  *                  pointer (little endian), $DE09 ID)
  *   kff2hle_buf()  64 KiB data buffer (dat_buf), addressed by the pointers
  *
- * Version 1, 2026-12-07.  Change KFF2HLE_API_VERSION on every incompatible
+ * Version 1, 2026-12-07.
+ * Version 2, 2026-12-08: KFF2HLE_CRT_KEEP (LED only).  Change KFF2HLE_API_VERSION on every incompatible
  * change.
  */
 
@@ -41,7 +42,7 @@
 
 #include <stdint.h>
 
-#define KFF2HLE_API_VERSION     1
+#define KFF2HLE_API_VERSION     2
 
 #define KFF2HLE_RAM_SIZE        0x100
 #define KFF2HLE_BUF_SIZE        0x10000
@@ -69,6 +70,9 @@
 #define KFF2HLE_CRT_ULTIMAX  0x03
 #define KFF2HLE_CRT_MASK     0x03
 #define KFF2HLE_LED_ON       0x100  /* status LED */
+#define KFF2HLE_CRT_KEEP     0x200  /* keep the memory configuration, set only
+                                       the LED (the launcher switches $DE02
+                                       itself) */
 
 typedef struct kff2hle_host_s {
     unsigned int api_version;           /* KFF2HLE_API_VERSION of VICE */
@@ -87,7 +91,8 @@ typedef struct kff2hle_host_s {
     int (*plugged)(void);               /* 1 = module is in the expansion port */
 
     /* --- C64 side --- */
-    void (*crt_control)(unsigned int mode);   /* KFF2HLE_CRT_* | KFF2HLE_LED_ON */
+    void (*crt_control)(unsigned int mode);   /* KFF2HLE_CRT_* | KFF2HLE_LED_ON,
+                                                 or KFF2HLE_CRT_KEEP | LED */
     void (*c64_reset)(void);                   /* pull the reset line */
 
     /* Start a cartridge image (CRT file contents) on the C64.  VICE

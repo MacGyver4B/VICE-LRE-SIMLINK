@@ -99,6 +99,10 @@ void kff2hle_main(const kff2hle_host_t *host)
         snprintf(line, sizeof line, "events $%02x at clk %llu: $DE01=$%02x buttons=$%x plugged=%d",
                  ev, (unsigned long long)host->clk(), ram[1], host->buttons(), host->plugged());
         host->log(line);
+        if ((ev & KFF2HLE_EV_COMMAND) && ram[1] == 0x80) {
+            /* reply to the message: LED off, memory configuration kept */
+            host->crt_control(KFF2HLE_CRT_KEEP);
+        }
         if (ev & KFF2HLE_EV_C64RESET) {
             host->crt_control(KFF2HLE_CRT_ULTIMAX | KFF2HLE_LED_ON);
             set_command(CMD_NONE);

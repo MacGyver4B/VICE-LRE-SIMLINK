@@ -81,6 +81,7 @@
 #include "joyport.h"
 #include "joystickmenupopup.h"
 #include "kff2hle-ui.h"
+#include "csshelpers.h"
 #include "kbddebugwidget.h"
 #include "keyboard.h"
 #include "lib.h"
@@ -2070,7 +2071,10 @@ static GtkWidget *kff2_widget_create(int bar)
     int i;
 
     gtk_grid_set_column_spacing(GTK_GRID(grid), 4);
-    gtk_widget_set_valign(grid, GTK_ALIGN_START);
+    gtk_widget_set_valign(grid, GTK_ALIGN_CENTER);
+    /* centered in the free space between the drives and the volume button */
+    gtk_widget_set_hexpand(grid, TRUE);
+    gtk_widget_set_halign(grid, GTK_ALIGN_CENTER);
     gtk_widget_set_size_request(led, 12, 12);
     gtk_widget_set_valign(led, GTK_ALIGN_CENTER);
     gtk_widget_set_tooltip_text(led, "KFF2 status LED (grey: unplugged, a module from the launcher is running)");
@@ -2082,6 +2086,9 @@ static GtkWidget *kff2_widget_create(int bar)
         gtk_widget_set_tooltip_text(b, buttons[i].tooltip);
         gtk_widget_set_focus_on_click(b, FALSE);
         gtk_widget_set_can_focus(b, FALSE);
+        /* compact: frame close around the text, about 2/3 of the default height */
+        vice_gtk3_css_add(b, "button { min-height: 0; min-width: 0; padding: 1px 6px; }");
+        gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
         g_signal_connect(b, "button-press-event",
                          G_CALLBACK(kff2_button_press_cb), GINT_TO_POINTER(buttons[i].button));
         g_signal_connect(b, "button-release-event",

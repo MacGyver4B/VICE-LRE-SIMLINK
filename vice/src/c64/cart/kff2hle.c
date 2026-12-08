@@ -90,6 +90,7 @@ static int fw_in_run = 0;               /* guard against recursion */
 /* actions requested by the firmware, done after its run */
 static int act_reset = 0;
 static int act_mode = -1;
+static int act_led = -1;                /* LED only (KFF2HLE_CRT_KEEP) */
 static uint8_t *act_crt = NULL;
 static uint32_t act_crt_len = 0;
 
@@ -173,6 +174,10 @@ static void fw_after_run(void)
         act_mode = -1;
         kff2_apply_mode();
     }
+    if (act_led >= 0) {
+        kff2_led = act_led;
+        act_led = -1;
+    }
     kff2_arm_alarm();
     if (act_crt != NULL) {
         interrupt_maincpu_trigger_trap(kff2_attach_trap, NULL);
@@ -238,7 +243,12 @@ static int host_plugged(void)
 
 static void host_crt_control(unsigned int mode)
 {
-    act_mode = (int)mode;
+    if (mode & KFF2HLE_CRT_KEEP) {
+        act_led = (mode & KFF2HLE_LED_ON) ? 1 : 0;
+    } else {
+        act_mode = (int)(mode & (KFF2HLE_CRT_MASK | KFF2HLE_LED_ON));
+        act_led = -1;
+    }
 }
 
 static void host_c64_reset(void)

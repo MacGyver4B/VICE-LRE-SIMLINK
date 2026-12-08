@@ -89,6 +89,18 @@ void kff2hle_main(const kff2hle_host_t *host)
     buf[2 + i] = 0;
     set_command(CMD_MESSAGE);
 
+    /* test path for the VICE diagnosis: wait with an expired deadline
+       (like a one-shot timer polled after expiry) */
+    if (getenv("KFF2HLE_DUMMY_EXPIRED") != NULL) {
+        uint64_t past = host->clk();
+        for (i = 0; i < 20000; i++) {
+            if (host->wait(KFF2HLE_EV_TIMER, past) & KFF2HLE_EV_QUIT) {
+                return;
+            }
+        }
+        host->log("dummy firmware: 20000 waits with expired deadline done");
+    }
+
     for (;;) {
         ev = host->wait(KFF2HLE_EV_COMMAND | KFF2HLE_EV_BUTTON | KFF2HLE_EV_C64RESET
                         | KFF2HLE_EV_PLUG, 0);

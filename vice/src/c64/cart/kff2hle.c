@@ -87,6 +87,14 @@ static uint64_t fw_wait_until = 0;
 static alarm_t *fw_alarm = NULL;
 static int fw_in_run = 0;               /* guard against recursion */
 
+/* diagnosis: wait() called again and again with a deadline already in the
+   past (e.g. a one-shot timer polled like a periodic one): every wait then
+   costs a thread hand-over per emulated cycle.  Warn once, no effect on
+   the emulation. */
+#define KFF2_EXPIRED_WARN 10000
+static unsigned int fw_expired_waits = 0;
+static int fw_expired_warned = 0;
+
 /* actions requested by the firmware, done after its run */
 static int act_reset = 0;
 static int act_mode = -1;
@@ -147,6 +155,19 @@ static unsigned int host_wait(unsigned int events, uint64_t until_clk)
 {
     unsigned int ev;
 
+    if (until_clk != 0 && until_clk <= kff2_now()) {
+        if (++fw_expired_waits == KFF2_EXPIRED_WARN && !fw_expired_warned) {
+            fw_expired_warned = 1;
+            log_warning(kff2hle_log, "firmware called wait() %u times in a row with a "
+                        "deadline already in the past (last %llu, now %llu): one thread "
+                        "hand-over per cycle, emulation slow. Timer polled after expiry?",
+                        (unsigned int)KFF2_EXPIRED_WARN, (unsigned long long)until_clk,
+                        (unsigned long long)kff2_now());
+        }
+    } else {
+        fw_expired_waits = 0;
+    }
+
     pthread_mutex_lock(&fw_mutex);
     fw_wait_mask = events | KFF2HLE_EV_QUIT;
     fw_wait_until = until_clk;
@@ -158,6 +179,9 @@ static unsigned int host_wait(unsigned int events, uint64_t until_clk)
     ev = fw_pending;
     fw_pending = 0;
     pthread_mutex_unlock(&fw_mutex);
+    if (ev & ~(unsigned int)KFF2HLE_EV_TIMER) {
+        fw_expired_waits = 0;   /* a real event came in between */
+    }
     return ev;
 }
 
@@ -372,6 +396,8 @@ static int fw_start(void)
     fw_pending = 0;
     fw_wait_mask = 0;
     fw_wait_until = 0;
+    fw_expired_waits = 0;
+    fw_expired_warned = 0;
     if (pthread_create(&fw_thread, NULL, fw_thread_main, &kff2_host) != 0) {
         log_error(kff2hle_log, "cannot start firmware thread.");
         return -1;

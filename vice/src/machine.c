@@ -246,6 +246,10 @@ void machine_reset_event_playback(CLOCK offset, void *data)
 
 extern log_t maincpu_log;   /* FIXME: where should this live? */
 
+/* -drivestatuslog: called at the start (0) and the end (1) of a reset of
+   the machine; drive resets in between belong to it */
+void (*machine_reset_log_fn)(int end) = NULL;
+
 void machine_reset(void)
 {
     log_message(maincpu_log, "RESET.");
@@ -257,8 +261,16 @@ void machine_reset(void)
         jam_reason = NULL;
     }
 
+    if (machine_reset_log_fn != NULL) {
+        machine_reset_log_fn(0);
+    }
+
     /* Do machine-specific initialization.  */
     machine_specific_reset();
+
+    if (machine_reset_log_fn != NULL) {
+        machine_reset_log_fn(1);
+    }
 
     kbdbuf_abort();
 

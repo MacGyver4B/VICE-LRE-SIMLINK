@@ -112,6 +112,7 @@ void machine_maincpu_shutdown(void);
 
 void machine_trigger_reset(const unsigned int reset_mode);
 void machine_reset(void);
+extern void (*machine_reset_log_fn)(int end);   /* -drivestatuslog */
 void machine_specific_reset(void);
 void machine_reset_event_playback(CLOCK offset, void *data);
 

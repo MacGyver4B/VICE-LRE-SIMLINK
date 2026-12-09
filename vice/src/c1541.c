@@ -1129,12 +1129,13 @@ static void close_disk_image(vdrive_t *vdrive, int unit)
 
     if (image != NULL) {
         vdrive_detach_image(image, (unsigned int)unit, 0, vdrive);
-        P64ImageDestroy((PP64Image)image->p64);
-        lib_free(image->p64);
         if (image->device == DISK_IMAGE_DEVICE_REAL) {
             serial_realdevice_disable();
         }
+        /* close first: closing may write a P64 image back from image->p64 */
         disk_image_close(image);
+        P64ImageDestroy((PP64Image)image->p64);
+        lib_free(image->p64);
         disk_image_media_destroy(image);
         disk_image_destroy(image);
         vdrive->image = NULL;

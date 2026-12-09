@@ -136,7 +136,6 @@ libc64cart_a_SOURCES = \
 	kff2hle.c \
 	kff2hle.h \
 	kff2hle-api.h \
-	kff2hle-dummy.c \
 	kcs.h \
 	kingsoft.c \
 	kingsoft.h \
@@ -236,6 +235,13 @@ libc64cart_a_SOURCES = \
 	zaxxon.h \
 	zippcode48.c \
 	zippcode48.h
+
+# Kung Fu Flash 2: stand-in firmware unless the firmware library is linked
+# (configure --with-kff2hle=libkff2hle.a)
+if !HAVE_KFF2HLE
+libc64cart_a_SOURCES += kff2hle-dummy.c
+endif
+EXTRA_DIST = kff2hle-dummy.c
 
 libc64commoncart_a_SOURCES = \
 	c64acia.h \

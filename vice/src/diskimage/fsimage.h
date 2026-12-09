@@ -42,6 +42,7 @@ typedef struct fsimage_s {
         int dirty;
         int len;
     } error_info;
+    int p64_dirty;      /* P64 data in memory changed, write back on close */
 } fsimage_t;
 
 

@@ -341,6 +341,28 @@ static void rotation_do_wobble(drive_t *dptr)
     }
     dptr->wobble_factor = (int)(0.5f + ((sinf(dptr->wobble_sin_count) * ((float)dptr->wobble_amplitude * 32.0f)) / 3.0f));
 #endif
+
+    /* random wobble: filtered noise (Ornstein-Uhlenbeck process), updated
+       once per millisecond of drive time.  Random numbers are drawn only
+       while it is enabled, so it does not change anything else when off;
+       with -seed it is reproducible. */
+    if (dptr->wobble_random > 0) {
+        dptr->wobble_random_cycles += cpu_cycles;
+        while (dptr->wobble_random_cycles >= 1000) {
+            double a, u1, u2, g;
+
+            dptr->wobble_random_cycles -= 1000;
+            a = exp(-1.0 / (double)dptr->wobble_random_time);    /* 1 ms step */
+            u1 = ((double)lib_unsigned_rand(1, 1000000)) / 1000001.0;
+            u2 = ((double)lib_unsigned_rand(0, 1000000)) / 1000001.0;
+            g = sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
+            dptr->wobble_random_x = (dptr->wobble_random_x * a)
+                                    + (dptr->wobble_random * sqrt(1.0 - (a * a)) * g);
+        }
+        /* 1/1000 rpm = 32/3 reference cycles per revolution, same scale
+           and sign as the sine wobble above (positive = slower) */
+        dptr->wobble_factor += (int)lround((dptr->wobble_random_x * 32.0) / 3.0);
+    }
 }
 
 /*******************************************************************************

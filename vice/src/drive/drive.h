@@ -235,6 +235,16 @@
 #define DRIVE_WOBBLE_AMPLITUDE_MAX      5000        /* +/- 5 RPM */
 #define DRIVE_WOBBLE_AMPLITUDE_DEFAULT   200        /* +/- 0.2 RPM */
 
+/* random wobble: filtered noise (Ornstein-Uhlenbeck), standard deviation
+   in 1/1000 RPM, correlation time in ms */
+#define DRIVE_WOBBLE_RANDOM_ONE         1000        /* 1 RPM */
+#define DRIVE_WOBBLE_RANDOM_MAX         5000        /* 5 RPM */
+#define DRIVE_WOBBLE_RANDOM_DEFAULT        0        /* off */
+#define DRIVE_WOBBLE_RANDOM_TIME_ONE    1000        /* 1 s */
+#define DRIVE_WOBBLE_RANDOM_TIME_MIN      10        /* 10 ms */
+#define DRIVE_WOBBLE_RANDOM_TIME_MAX   60000        /* 60 s */
+#define DRIVE_WOBBLE_RANDOM_TIME_DEFAULT 1000       /* 1 s */
+
 #define DRIVE_SOUND_VOLUME_ONE          4000        /* 100% */
 #define DRIVE_SOUND_VOLUME_MAX          4000        /* 100% */
 #define DRIVE_SOUND_VOLUME_DEFAULT      1000        /* 25% */
@@ -384,6 +394,10 @@ typedef struct drive_s {
     int wobble_factor;      /* calculated factor used in the rotation code */
     int wobble_frequency;   /* from the resource */
     int wobble_amplitude;   /* from the resource */
+    int wobble_random;      /* from the resource: std. deviation, 1/1000 rpm */
+    int wobble_random_time; /* from the resource: correlation time, ms */
+    double wobble_random_x; /* current random deviation, 1/1000 rpm */
+    CLOCK wobble_random_cycles; /* drive cycles not yet used for the noise */
     int true_emulation;     /* from the resource */
 
     /* VIA2 port A input latch (CA1 = BYTE READY): with latching enabled the

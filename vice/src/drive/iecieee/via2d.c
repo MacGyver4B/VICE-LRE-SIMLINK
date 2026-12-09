@@ -105,6 +105,7 @@ static void set_cb2(via_context_t *via_context, int state, int offset)
         DBG(("VIA2: set_cb2 (%d to %d) (head mode)", curr, state));
         rotation_rotate_disk(drv);
         drv->read_write_mode = state << 5;
+        rotation_statlog_mode(drv);
     }
 #endif
 }
@@ -172,6 +173,7 @@ void via2d_update_pcr(int pcrval, drive_t *dptr)
     int bra = dptr->byte_ready_active;
     rotation_rotate_disk(dptr);
     dptr->read_write_mode = pcrval & 0x20;
+    rotation_statlog_mode(dptr);
     DBG(("via2d.c: via2d_update_pcr: drv->read_write_mode = %x", drv->read_write_mode))
 #define PCR_BYTE_READY    BRA_BYTE_READY    /* 0x02 */
     dptr->byte_ready_active = (bra & ~BRA_BYTE_READY) | (pcrval & PCR_BYTE_READY);

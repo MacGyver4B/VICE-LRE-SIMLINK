@@ -260,6 +260,7 @@ monitor_interface_t *maincpu_monitor_interface = NULL;
 
 /* Global clock counter.  */
 CLOCK maincpu_clk = 0L;
+CLOCK maincpu_clk_reset_base = 0;
 /* if != 0, exit when this many cycles have been executed */
 CLOCK maincpu_clk_limit = 0L;
 
@@ -451,6 +452,7 @@ static void cpu_reset(void)
         interrupt_monitor_trap_on(maincpu_int_status);
     }
 
+    maincpu_clk_reset_base += maincpu_clk;   /* monotonic time, see maincpu.h */
     maincpu_clk = 6; /* # of clock cycles needed for RESET.  */
 
     /* CPU specific extra reset routine, currently only used

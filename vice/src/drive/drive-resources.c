@@ -322,7 +322,7 @@ static int set_drive_rpm(int val, void *param)
     unsigned int dnr;
     drive_t *drive, *drive1;
 
-    if ((val < 0) || (val > DRIVE_RPM_MAX)) {
+    if ((val < DRIVE_RPM_MIN) || (val > DRIVE_RPM_MAX)) {
         return -1;
     }
 

@@ -26,6 +26,9 @@ typedef struct kff2hle_ui_s {
     int (*insert)(int on);
     /* 1 if the firmware library brings its launcher (no KFF2LauncherFile) */
     int (*has_launcher)(void);
+    /* USB drives usable as SD card (Windows, USB/SD bus, up to 32 GB, not
+       the system drive): \\.\PhysicalDriveN and a label; returns count */
+    int (*usb_list)(char paths[][32], char labels[][96], int max);
 } kff2hle_ui_t;
 
 extern const kff2hle_ui_t *kff2hle_ui;

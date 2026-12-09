@@ -1,0 +1,35 @@
+From f9c9839fb57c3962ced72d4f52e653dc26614124 Mon Sep 17 00:00:00 2001
+From: "Claude (natas)" <noreply@anthropic.com>
+Date: Wed, 9 Dec 2026 03:01:01 +0100
+Subject: [PATCH] HLE: include <ctype.h> before print.h (mingw/Windows build)
+
+print.h defines isdigit() as a macro. With glibc that works by chance; with
+mingw <ctype.h> is pulled in after it and the declaration of isdigit() does
+not compile. Include it first in the HLE translation unit.
+
+Checked: x86_64-w64-mingw32-gcc builds libkff2hle.a; make test on Linux OK.
+
+Anlass: KFF2-HLE im Windows-Build von VICE (lre-simlink-8zoll-KFF2)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ firmware/hle/firmware_hle.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/firmware/hle/firmware_hle.c b/firmware/hle/firmware_hle.c
+index 2eacae6..0f90156 100644
+--- a/firmware/hle/firmware_hle.c
++++ b/firmware/hle/firmware_hle.c
+@@ -16,6 +16,9 @@
+ #include <stdint.h>
+ #include <stdbool.h>
+ #include <string.h>
++// Before print.h, which defines isdigit() as a macro: with mingw (Windows)
++// <ctype.h> would otherwise be included after it and fail to compile
++#include <ctype.h>
+ #include "common.h"
+ #include "commands.h"
+ #include "file_types.h"
+-- 
+2.43.0
+

@@ -197,6 +197,23 @@ int simlink_now(uint64_t *t_ps)
     return 1;
 }
 
+static uint64_t (*clk2ps_fn)(uint64_t clk) = NULL;
+
+void simlink_set_clk2ps(uint64_t (*fn)(uint64_t clk))
+{
+    clk2ps_fn = fn;
+}
+
+int simlink_clk2ps(uint64_t clk, uint64_t *t_ps)
+{
+    uint64_t t;
+    if (clk2ps_fn == NULL || (t = clk2ps_fn(clk)) == UINT64_MAX) {
+        return 0;
+    }
+    *t_ps = t;
+    return 1;
+}
+
 void simlink_waitlog_clock(uint64_t (*clk)(void))
 {
     wl_clock = clk;

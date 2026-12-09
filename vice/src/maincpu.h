@@ -57,6 +57,17 @@ extern struct mos6510_regs_s maincpu_regs;
 
 extern int maincpu_rmw_flag;
 extern CLOCK maincpu_clk;
+/* Time since the emulation started, in main CPU cycles, that does not
+   restart at a reset (maincpu_clk does).  For parts that keep running while
+   the computer is reset: e.g. a drive whose reset line is not connected, or
+   the microcontroller of a cartridge.  maincpu_clk_reset_base is the sum of
+   maincpu_clk at every CPU reset. */
+extern CLOCK maincpu_clk_reset_base;
+
+static inline CLOCK maincpu_clk_monotonic(void)
+{
+    return maincpu_clk_reset_base + maincpu_clk;
+}
 extern CLOCK maincpu_clk_limit;
 
 /* 8502 cycle stretch indicator */

@@ -658,6 +658,7 @@ static void cpu_reset(void)
         interrupt_monitor_trap_on(maincpu_int_status);
     }
 
+    maincpu_clk_reset_base += maincpu_clk;   /* monotonic time, see maincpu.h */
     maincpu_clk = 6; /* # of clock cycles needed for RESET.  */
 
     /* CPU specific extra reset routine, currently only used

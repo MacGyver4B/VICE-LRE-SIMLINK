@@ -363,6 +363,25 @@ static void rotation_do_wobble(drive_t *dptr)
            and sign as the sine wobble above (positive = slower) */
         dptr->wobble_factor += (int)lround((dptr->wobble_random_x * 32.0) / 3.0);
     }
+
+    /* wobble once per revolution, locked to the disk position: fastest at
+       the index (fewer reference cycles per revolution), slowest half a
+       revolution later; the mean speed stays the same */
+    if (dptr->wobble_rev > 0) {
+        double phase = -1.0;
+
+        if (dptr->P64_image_loaded && dptr->complicated_image_loaded) {
+            phase = (double)rotation[dptr->diskunit->mynumber].PulseHeadPosition
+                    / (double)P64PulseSamplesPerRotation;
+        } else if (dptr->GCR_current_track_size > 0) {
+            phase = (double)dptr->GCR_head_offset
+                    / (8.0 * (double)dptr->GCR_current_track_size);
+        }
+        if (phase >= 0.0) {
+            dptr->wobble_factor -= (int)lround((cos(2.0 * M_PI * phase)
+                                                * dptr->wobble_rev * 32.0) / 3.0);
+        }
+    }
 }
 
 /*******************************************************************************

@@ -119,6 +119,10 @@ void simlink_waitlog(const char *target, unsigned seconds, const char *who);
    liefert 0, solange keine angemeldet ist oder sie UINT64_MAX liefert. */
 void simlink_set_now(uint64_t (*fn)(void));
 int simlink_now(uint64_t *t_ps);
+/* simlink time (ps) of a given clock of the participant (e.g. the main CPU
+   clock of an event in the past); 0 while none is registered */
+void simlink_set_clk2ps(uint64_t (*fn)(uint64_t clk));
+int simlink_clk2ps(uint64_t clk, uint64_t *t_ps);
 /* optional: eigener Takt fuer die Zeilen (z. B. CPU-Takt des Emulators) */
 void simlink_waitlog_clock(uint64_t (*clk)(void));
 

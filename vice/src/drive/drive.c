@@ -1075,6 +1075,10 @@ CLOCK drive_event_main_clock_at(diskunit_context_t *unit, CLOCK dclk)
     return cpu->exec_target_clk - (CLOCK)back;
 }
 
+void (*drive_statlog_text_fn)(unsigned int unit, unsigned int drive,
+                              const char *text,
+                              CLOCK main_clk, CLOCK drive_clk) = NULL;
+
 void (*drive_statlog_fn)(unsigned int unit, unsigned int drive,
                          const char *what, int value,
                          CLOCK main_clk, CLOCK drive_clk) = NULL;

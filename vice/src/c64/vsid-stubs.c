@@ -1404,3 +1404,6 @@ void (*drive_statlog_fn)(unsigned int unit, unsigned int drive,
                          const char *what, int value,
                          CLOCK main_clk, CLOCK drive_clk) = NULL;
 int (*drive_statlog_time_fn)(uint64_t main_clk, uint64_t *t_ps) = NULL;
+void (*drive_statlog_text_fn)(unsigned int unit, unsigned int drive,
+                              const char *text,
+                              CLOCK main_clk, CLOCK drive_clk) = NULL;

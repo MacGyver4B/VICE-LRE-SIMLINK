@@ -76,6 +76,17 @@
                                              PA1, 1581 CIA PA5)
      @<clk> <unit>:<drive> fs timer <n> ...  CIA timer A started/force-loaded
                                              with a new value (1571, 1581)
+     @<clk> <unit>:<drive> rev <track> side <s> ref=<n> rpm=<r> ...
+                                             P64: the head passed the index;
+                                             ref = 16 MHz reference cycles of
+                                             the revolution that ended there
+     @<clk> <unit>:<drive> write on <track> side <s> pos=<p> rpm=<r> ...
+     @<clk> <unit>:<drive> write off pos=<p> len=<l> ref=<n> pulses=<f> ...
+                                             write gate (VIA2 CB2); P64: head
+                                             position (1/3200000 revolution),
+                                             len positions, ref cycles and
+                                             flux reversals written; other
+                                             images: bit=<GCR head offset>
    Every line ends with
      dclk=<drive clock> t=<us>
    <clk> is the main CPU clock (in xdrive: the clock of the disconnected C64,
@@ -102,6 +113,8 @@ static void ds_drive_event(unsigned int unit, unsigned int drive,
                            CLOCK main_clk, CLOCK drive_clk);
 static void ds_drive_reset(unsigned int unit, CLOCK main_clk, CLOCK drive_clk);
 static void ds_machine_reset(int end);
+static void ds_drive_text(unsigned int unit, unsigned int drive,
+                          const char *text, CLOCK main_clk, CLOCK drive_clk);
 
 static int ds_log_set(const char *param, void *extra)
 {
@@ -110,6 +123,7 @@ static int ds_log_set(const char *param, void *extra)
     }
     ds_log = NULL;
     drive_statlog_fn = NULL;
+    drive_statlog_text_fn = NULL;
     machine_reset_log_fn = NULL;
     if (param == NULL || *param == 0) {
         return 0;
@@ -125,6 +139,7 @@ static int ds_log_set(const char *param, void *extra)
         }
     }
     drive_statlog_fn = ds_drive_event;
+    drive_statlog_text_fn = ds_drive_text;
     machine_reset_log_fn = ds_machine_reset;
     ds_reset_base_last = maincpu_clk_reset_base;
     if (strcmp(param, "-") == 0) {
@@ -202,6 +217,18 @@ static void ds_drive_event(unsigned int unit, unsigned int drive,
     }
     fprintf(ds_log, " dclk=%llu", (unsigned long long)drive_clk);
     ds_eol(main_clk, -1);   /* time of the event itself, not of the frame */
+}
+
+/* free text line of the drive (rotation: write gate, revolutions) */
+static void ds_drive_text(unsigned int unit, unsigned int drive,
+                          const char *text, CLOCK main_clk, CLOCK drive_clk)
+{
+    if (ds_log == NULL || unit >= NUM_DISK_UNITS || drive > 1) {
+        return;
+    }
+    fprintf(ds_log, "@%llu %u:%u %s dclk=%llu", (unsigned long long)main_clk,
+            unit + 8, drive, text, (unsigned long long)drive_clk);
+    ds_eol(main_clk, -1);
 }
 
 /* resets: drive resets during a reset of the machine are collected and

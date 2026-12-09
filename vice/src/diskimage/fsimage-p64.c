@@ -28,6 +28,11 @@
 
 #include <stdio.h>
 #include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 #include "archdep.h"
 #include "diskconstants.h"
@@ -89,6 +94,16 @@ int fsimage_read_p64_image(const disk_image_t *image)
     return rc;
 }
 
+/* cut the file to the size just written: a P64 image can get shorter */
+static int p64_truncate(FILE *fd, size_t size)
+{
+#ifdef _WIN32
+    return _chsize_s(_fileno(fd), (__int64)size) == 0 ? 0 : -1;
+#else
+    return ftruncate(fileno(fd), (off_t)size);
+#endif
+}
+
 int fsimage_write_p64_image(const disk_image_t *image)
 {
     TP64MemoryStream P64MemoryStreamInstance;
@@ -107,6 +122,9 @@ int fsimage_write_p64_image(const disk_image_t *image)
             log_error(fsimage_p64_log, "Could not write P64 disk image.");
         } else {
             fflush(fsimage->fd);
+            if (p64_truncate(fsimage->fd, P64MemoryStreamInstance.Size) < 0) {
+                log_error(fsimage_p64_log, "Could not truncate P64 disk image.");
+            }
             fsimage->p64_dirty = 0;
             rc = 0;
         }

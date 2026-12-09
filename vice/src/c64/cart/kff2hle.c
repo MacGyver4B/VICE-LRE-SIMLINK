@@ -73,6 +73,11 @@ static uint32_t kff2_sd_sectors = 0;
 
 /* resources */
 static char *kff2_launcher_file = NULL;
+static char *kff2_sd_image = NULL;      /* KFF2SDImage: SD card image (or drive) */
+
+/* set while a CRT selected in the launcher replaces the KFF2 in the port:
+   that detach is no unplugging, the firmware keeps running */
+static int kff2_launching = 0;
 
 /* --- firmware thread --- */
 static pthread_t fw_thread;
@@ -440,6 +445,22 @@ static void fw_stop(void)
     }
     pthread_join(fw_thread, NULL);
     fw_started = 0;
+    /* module without power: next start is a power-on */
+    if (fw_alarm != NULL) {
+        alarm_unset(fw_alarm);
+    }
+    act_reset = 0;
+    act_mode = -1;
+    act_led = -1;
+    if (act_crt != NULL) {
+        lib_free(act_crt);
+        act_crt = NULL;
+        act_crt_len = 0;
+    }
+    kff2_buttons = 0;
+    kff2_led = 0;
+    kff2_mode = KFF2HLE_CRT_ULTIMAX;
+    log_message(kff2hle_log, "firmware stopped.");
 }
 
 /* ------------------------------------------------------------------------- */
@@ -573,6 +594,7 @@ static void kff2_attach_trap(uint16_t addr, void *data)
     FILE *f;
     uint8_t *crt = act_crt;
     uint32_t len = act_crt_len;
+    int rc;
 
     act_crt = NULL;
     act_crt_len = 0;
@@ -590,7 +612,10 @@ static void kff2_attach_trap(uint16_t addr, void *data)
     }
     fclose(f);
     lib_free(crt);
-    if (cartridge_attach_image(CARTRIDGE_CRT, name) < 0) {
+    kff2_launching = 1;
+    rc = cartridge_attach_image(CARTRIDGE_CRT, name);
+    kff2_launching = 0;
+    if (rc < 0) {
         log_error(kff2hle_log, "VICE cannot emulate the selected CRT.");
     } else {
         machine_trigger_reset(MACHINE_RESET_MODE_RESET_CPU);
@@ -643,6 +668,7 @@ int kff2hle_bin_attach(const char *filename, uint8_t *rawcart)
         size = ftell(kff2_sd);
         kff2_sd_sectors = size > 0 ? (uint32_t)(size / KFF2HLE_SD_SECTOR_SIZE) : 0;
         util_string_set(&kff2_sd_name, filename);
+        util_string_set(&kff2_sd_image, filename);
         log_message(kff2hle_log, "SD card image '%s', %u sectors.", filename,
                     (unsigned int)kff2_sd_sectors);
     }
@@ -692,14 +718,20 @@ void kff2hle_machine_reset(void)
     fw_event(KFF2HLE_EV_C64RESET);
 }
 
-/* Unplug: the firmware keeps running (no amnesia). */
+/* Detach.  If a CRT from the launcher takes the port, the KFF2 is only
+   unplugged and the firmware keeps running (no amnesia).  Any other detach
+   (user, other cartridge attached) removes the module: firmware stops. */
 void kff2hle_detach(void)
 {
     export_remove(&export_res);
     io_source_unregister(kff2_io1_list_item);
     kff2_io1_list_item = NULL;
     kff2_plugged = 0;
-    fw_event(KFF2HLE_EV_PLUG);
+    if (kff2_launching) {
+        fw_event(KFF2HLE_EV_PLUG);
+    } else {
+        fw_stop();
+    }
 }
 
 /* Buttons (UI, hotkeys).  The menu button plugs the module in again if
@@ -742,9 +774,49 @@ static int kff2_ui_state(void)
            | (kff2_plugged && kff2_led ? KFF2HLE_UI_LED : 0);
 }
 
+/* Settings page: insert the KFF2 with the SD image of KFF2SDImage, or
+   remove it (also a CRT started from its launcher).  Mainlock held. */
+static int kff2_ui_insert(int on)
+{
+    if (on) {
+        if (kff2_sd_image == NULL || *kff2_sd_image == '\0') {
+            log_error(kff2hle_log, "no SD card image set (KFF2SDImage).");
+            return -1;
+        }
+        if (kff2_plugged) {
+            return 0;
+        }
+        if (fw_started) {       /* a CRT from the launcher runs */
+            cartridge_detach_image(cart_getid_slotmain());   /* the CRT only, not the REU */
+            fw_stop();
+        }
+        {
+            char *name = lib_strdup(kff2_sd_image);
+            int rc = cartridge_attach_image(CARTRIDGE_KFF2HLE, name);
+            lib_free(name);
+            return rc;
+        }
+    }
+    if (kff2_plugged) {
+        cartridge_detach_image(CARTRIDGE_KFF2HLE);
+    } else if (fw_started) {
+        cartridge_detach_image(cart_getid_slotmain());   /* the CRT only, not the REU */
+        fw_stop();
+    }
+    machine_trigger_reset(MACHINE_RESET_MODE_POWER_CYCLE);
+    return 0;
+}
+
+static int kff2_ui_has_launcher(void)
+{
+    return kff2hle_launcher() != NULL;
+}
+
 static const kff2hle_ui_t kff2_ui = {
     kff2hle_button,
-    kff2_ui_state
+    kff2_ui_state,
+    kff2_ui_insert,
+    kff2_ui_has_launcher
 };
 
 /* ------------------------------------------------------------------------- */
@@ -756,9 +828,17 @@ static int set_launcher_file(const char *name, void *param)
     return 0;
 }
 
+static int set_sd_image(const char *name, void *param)
+{
+    util_string_set(&kff2_sd_image, name);
+    return 0;
+}
+
 static const resource_string_t resources_string[] = {
     { "KFF2LauncherFile", "", RES_EVENT_NO, NULL,
       &kff2_launcher_file, set_launcher_file, NULL },
+    { "KFF2SDImage", "", RES_EVENT_NO, NULL,
+      &kff2_sd_image, set_sd_image, NULL },
     RESOURCE_STRING_LIST_END
 };
 
@@ -780,6 +860,8 @@ void kff2hle_resources_shutdown(void)
     kff2_sd_name = NULL;
     lib_free(kff2_launcher_file);
     kff2_launcher_file = NULL;
+    lib_free(kff2_sd_image);
+    kff2_sd_image = NULL;
 }
 
 static const cmdline_option_t cmdline_options[] =
@@ -787,6 +869,9 @@ static const cmdline_option_t cmdline_options[] =
     { "-kff2launcher", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "KFF2LauncherFile", NULL,
       "<Name>", "KFF2 (HLE): launcher ROM (16 KiB) instead of the one of the firmware library" },
+    { "-kff2sd", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "KFF2SDImage", NULL,
+      "<Name>", "KFF2 (HLE): SD card image (used by the settings page; -cartkff2 <Name> inserts directly)" },
     CMDLINE_LIST_END
 };
 

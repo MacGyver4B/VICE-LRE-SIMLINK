@@ -107,6 +107,7 @@ int fsimage_write_p64_image(const disk_image_t *image)
             log_error(fsimage_p64_log, "Could not write P64 disk image.");
         } else {
             fflush(fsimage->fd);
+            fsimage->p64_dirty = 0;
             rc = 0;
         }
     } else {
@@ -184,6 +185,7 @@ int fsimage_p64_write_half_track(disk_image_t *image, unsigned int half_track,
     }
 
     P64PulseStreamConvertFromGCR(&P64Image->PulseStreams[0][half_track], (void*)raw->data, raw->size << 3);
+    image->media.fsimage->p64_dirty = 1;
 
     return 0;
     /* image flush will happen on close; added by Roberto Muscedere on 20210125 */
@@ -210,6 +212,7 @@ static int fsimage_p64_write_track(disk_image_t *image, unsigned int track,
     }
 
     P64PulseStreamConvertFromGCR(&P64Image->PulseStreams[0][track << 1], (void*)gcr_track_start_ptr, gcr_track_size << 3);
+    image->media.fsimage->p64_dirty = 1;
 
     return 0;
     /* image flush will happen on close; added by Roberto Muscedere on 20210125 */

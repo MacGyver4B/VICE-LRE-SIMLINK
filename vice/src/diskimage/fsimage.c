@@ -233,8 +233,10 @@ int fsimage_close(disk_image_t *image)
         return -1;
     }
 
-    /* flush the image when closed; added by Roberto Muscedere on 20210125 */
-    if (image->type == DISK_IMAGE_TYPE_P64) {
+    /* flush the image when closed; added by Roberto Muscedere on 20210125.
+       Only if it was changed: reading must never rewrite the file. */
+    if ((image->type == DISK_IMAGE_TYPE_P64) && fsimage->p64_dirty
+        && !image->read_only) {
         fsimage_write_p64_image(image);
     }
 

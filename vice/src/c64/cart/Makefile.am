@@ -136,6 +136,8 @@ libc64cart_a_SOURCES = \
 	kff2hle.c \
 	kff2hle.h \
 	kff2hle-api.h \
+	kff2hle-sd.c \
+	kff2hle-sd.h \
 	kcs.h \
 	kingsoft.c \
 	kingsoft.h \

@@ -423,6 +423,19 @@ extern CLOCK diskunit_clk[NUM_DISK_UNITS];
 #include "drivetypes.h"
 extern struct diskunit_context_s *diskunit_context[NUM_DISK_UNITS];
 
+/* -drivestatuslog (headless UI): changes of the inner drive state, reported
+   from the register writes with the exact clock.  drive_statlog_fn is NULL
+   unless the log is on, so the hooks cost one pointer check.
+   drive_statlog_time_fn may give the time of a main CPU clock in ps (e.g. of
+   an external time base); 0 = not available, the log then uses the clock
+   rate of the machine. */
+extern void (*drive_statlog_fn)(unsigned int unit, unsigned int drive,
+                                const char *what, int value,
+                                CLOCK main_clk, CLOCK drive_clk);
+extern int (*drive_statlog_time_fn)(uint64_t main_clk, uint64_t *t_ps);
+void drive_statlog(struct diskunit_context_s *unit, const char *what, int value);
+CLOCK drive_event_main_clock(struct diskunit_context_s *unit);
+
 extern int drive_rom_loaded;
 
 int drive_init(void);

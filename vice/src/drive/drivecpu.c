@@ -429,6 +429,9 @@ void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)
         cpu->cycle_accum &= 0xffff; /* keep reminder */
     }
 
+    cpu->exec_target_clk = clk_value;
+    cpu->exec_active = 1;
+
     /* Run drive CPU emulation until the cpu->stop_clk clock has been reached. */
     while (*drv->clk_ptr < cpu->stop_clk) {
 
@@ -485,6 +488,7 @@ void drivecpu_execute(diskunit_context_t *drv, CLOCK clk_value)
 #include "6510core.c"
     }
 
+    cpu->exec_active = 0;
     cpu->last_clk = clk_value;
     /*drivecpu_sleep(drv);*/
 }

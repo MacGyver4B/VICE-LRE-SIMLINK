@@ -36,4 +36,8 @@
 
 #include "vice.h"
 
+int uistatusbar_cmdline_options_init(void);
+void uistatusbar_shutdown(void);
+void uistatusbar_check_jam(void);
+
 #endif

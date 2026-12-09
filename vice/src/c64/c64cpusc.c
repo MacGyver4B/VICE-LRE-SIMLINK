@@ -36,6 +36,7 @@
 
 /* Global clock counter.  */
 CLOCK maincpu_clk = 0L;
+CLOCK maincpu_clk_reset_base = 0;
 /* if != 0, exit when this many cycles have been executed */
 CLOCK maincpu_clk_limit = 0L;
 

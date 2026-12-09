@@ -79,7 +79,14 @@ static const spin_t spinners[] = {
       0.0f,                          DRIVE_WOBBLE_FREQ_MAX / DRIVE_WOBBLE_FREQ_ONE,           0.1f },
     { "Wobble Amplitude", "Drive%dWobbleAmplitude", "%4.2fRPM",
       0,                             DRIVE_WOBBLE_AMPLITUDE_MAX,
-      0.0f,                          DRIVE_WOBBLE_AMPLITUDE_MAX / DRIVE_WOBBLE_AMPLITUDE_ONE, 0.1f }
+      0.0f,                          DRIVE_WOBBLE_AMPLITUDE_MAX / DRIVE_WOBBLE_AMPLITUDE_ONE, 0.1f },
+    { "Random wobble",    "Drive%dWobbleRandom",    "%4.2fRPM",
+      0,                             DRIVE_WOBBLE_RANDOM_MAX,
+      0.0f,                          DRIVE_WOBBLE_RANDOM_MAX / DRIVE_WOBBLE_RANDOM_ONE,       0.1f },
+    { "Random wobble time", "Drive%dWobbleRandomTime", "%5.2fs",
+      DRIVE_WOBBLE_RANDOM_TIME_MIN,  DRIVE_WOBBLE_RANDOM_TIME_MAX,
+      DRIVE_WOBBLE_RANDOM_TIME_MIN / (float)DRIVE_WOBBLE_RANDOM_TIME_ONE,
+      DRIVE_WOBBLE_RANDOM_TIME_MAX / DRIVE_WOBBLE_RANDOM_TIME_ONE,                           0.1f }
 };
 
 /** \brief  Create widget to control drive RPM and wobble

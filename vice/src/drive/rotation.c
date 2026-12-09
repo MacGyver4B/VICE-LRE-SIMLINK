@@ -632,8 +632,9 @@ static inline int rotation_p64_get_delta(drive_t *dptr)
         return P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position - rptr->PulseHeadPosition;
     }
 
-    /* wrap around */
-    /* FIXME: this is incorrect, see https://sourceforge.net/p/vice-emu/bugs/1305/ */
+    /* no pulse left before the end of the track: run up to the end of the
+       revolution, the track wrap handling then continues with the first
+       pulse (bug #1305, fixed in r40077) */
     return P64PulseSamplesPerRotation - rptr->PulseHeadPosition;
 }
 

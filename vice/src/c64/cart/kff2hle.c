@@ -45,6 +45,7 @@
 #include "export.h"
 #include "interrupt.h"
 #include "kff2hle-api.h"
+#include "kff2hle-sd.h"
 #include "kff2hle-ui.h"
 #include "kff2hle.h"
 #include "lib.h"
@@ -68,8 +69,8 @@ static uint8_t *kff2_ram = NULL;
 static uint8_t *kff2_buf = NULL;
 static uint8_t kff2_launcher[KFF2HLE_LAUNCHER_SIZE];
 static char *kff2_sd_name = NULL;
-static FILE *kff2_sd = NULL;
-static uint32_t kff2_sd_sectors = 0;
+static kff2_sd_t *kff2_sd = NULL;       /* image file or USB drive */
+static int kff2_sd_write_drive = 0;     /* KFF2SDWrite: writes to a USB drive */
 
 /* resources */
 static char *kff2_launcher_file = NULL;
@@ -325,35 +326,28 @@ static int host_reu_dirty(int clear)
 
 static uint32_t host_sd_sectors(void)
 {
-    return kff2_sd_sectors;
+    return kff2_sd_sectors(kff2_sd);
 }
 
 static int host_sd_read(uint8_t *buf, uint32_t sector, uint32_t count)
 {
-    size_t n = (size_t)count * KFF2HLE_SD_SECTOR_SIZE;
-
-    if (kff2_sd == NULL || (uint64_t)sector + count > kff2_sd_sectors) {
-        return -1;
-    }
-    if (fseek(kff2_sd, (long)sector * KFF2HLE_SD_SECTOR_SIZE, SEEK_SET) != 0
-        || fread(buf, 1, n, kff2_sd) != n) {
-        return -1;
-    }
-    return 0;
+    return kff2_sd_read(kff2_sd, buf, sector, count);
 }
 
 static int host_sd_write(const uint8_t *buf, uint32_t sector, uint32_t count)
 {
-    size_t n = (size_t)count * KFF2HLE_SD_SECTOR_SIZE;
+    return kff2_sd_write(kff2_sd, buf, sector, count);
+}
 
-    if (kff2_sd == NULL || (uint64_t)sector + count > kff2_sd_sectors) {
-        return -1;
+/* close the SD card (a USB drive is given back to Windows) */
+static void kff2_sd_release(void)
+{
+    if (kff2_sd != NULL) {
+        kff2_sd_close(kff2_sd);
+        kff2_sd = NULL;
     }
-    if (fseek(kff2_sd, (long)sector * KFF2HLE_SD_SECTOR_SIZE, SEEK_SET) != 0
-        || fwrite(buf, 1, n, kff2_sd) != n || fflush(kff2_sd) != 0) {
-        return -1;
-    }
-    return 0;
+    lib_free(kff2_sd_name);
+    kff2_sd_name = NULL;
 }
 
 static void host_log(const char *text)
@@ -460,6 +454,7 @@ static void fw_stop(void)
     kff2_buttons = 0;
     kff2_led = 0;
     kff2_mode = KFF2HLE_CRT_ULTIMAX;
+    kff2_sd_release();      /* module off: card free again (USB drive to Windows) */
     log_message(kff2hle_log, "firmware stopped.");
 }
 
@@ -630,7 +625,6 @@ static void kff2_attach_trap(uint16_t addr, void *data)
 int kff2hle_bin_attach(const char *filename, uint8_t *rawcart)
 {
     const uint8_t *rom = NULL;
-    long size;
 
     if (kff2hle_log == LOG_DEFAULT) {
         kff2hle_log = log_open("KFF2HLE");
@@ -653,24 +647,24 @@ int kff2hle_bin_attach(const char *filename, uint8_t *rawcart)
     }
     memcpy(rawcart, kff2_launcher, KFF2HLE_LAUNCHER_SIZE);
 
-    /* SD card image: the attached file; kept open while VICE runs */
+    /* SD card: image file or USB drive; open until the module is removed */
     if (kff2_sd == NULL || kff2_sd_name == NULL || strcmp(kff2_sd_name, filename) != 0) {
-        if (kff2_sd != NULL) {
-            fclose(kff2_sd);
-        }
-        kff2_sd = fopen(filename, MODE_READ_WRITE);
+        char err[160];
+
+        kff2_sd_release();
+        kff2_sd = kff2_sd_open(filename, kff2_sd_write_drive, err, sizeof err);
         if (kff2_sd == NULL) {
-            log_error(kff2hle_log, "cannot open SD card image '%s'.", filename);
-            kff2_sd_sectors = 0;
+            log_error(kff2hle_log, "SD card '%s': %s.", filename, err);
             return -1;
         }
-        fseek(kff2_sd, 0, SEEK_END);
-        size = ftell(kff2_sd);
-        kff2_sd_sectors = size > 0 ? (uint32_t)(size / KFF2HLE_SD_SECTOR_SIZE) : 0;
+        if (*err != '\0') {
+            log_warning(kff2hle_log, "SD card '%s': %s.", filename, err);
+        }
         util_string_set(&kff2_sd_name, filename);
         util_string_set(&kff2_sd_image, filename);
-        log_message(kff2hle_log, "SD card image '%s', %u sectors.", filename,
-                    (unsigned int)kff2_sd_sectors);
+        log_message(kff2hle_log, "SD card '%s', %u sectors%s.", filename,
+                    (unsigned int)kff2_sd_sectors(kff2_sd),
+                    kff2_sd_readonly(kff2_sd) ? ", read-only" : "");
     }
 
     if (export_add(&export_res) < 0) {
@@ -812,11 +806,28 @@ static int kff2_ui_has_launcher(void)
     return kff2hle_launcher() != NULL;
 }
 
+static int kff2_ui_usb_list(char paths[][32], char labels[][96], int max)
+{
+    kff2_usb_info_t list[8];
+    int n, i;
+
+    if (max > 8) {
+        max = 8;
+    }
+    n = kff2_sd_list_usb(list, max);
+    for (i = 0; i < n; i++) {
+        memcpy(paths[i], list[i].path, sizeof list[i].path);
+        memcpy(labels[i], list[i].label, sizeof list[i].label);
+    }
+    return n;
+}
+
 static const kff2hle_ui_t kff2_ui = {
     kff2hle_button,
     kff2_ui_state,
     kff2_ui_insert,
-    kff2_ui_has_launcher
+    kff2_ui_has_launcher,
+    kff2_ui_usb_list
 };
 
 /* ------------------------------------------------------------------------- */
@@ -834,6 +845,18 @@ static int set_sd_image(const char *name, void *param)
     return 0;
 }
 
+static int set_sd_write(int val, void *param)
+{
+    kff2_sd_write_drive = val ? 1 : 0;
+    return 0;
+}
+
+static const resource_int_t resources_int[] = {
+    { "KFF2SDWrite", 0, RES_EVENT_NO, NULL,
+      &kff2_sd_write_drive, set_sd_write, NULL },
+    RESOURCE_INT_LIST_END
+};
+
 static const resource_string_t resources_string[] = {
     { "KFF2LauncherFile", "", RES_EVENT_NO, NULL,
       &kff2_launcher_file, set_launcher_file, NULL },
@@ -845,6 +868,9 @@ static const resource_string_t resources_string[] = {
 int kff2hle_resources_init(void)
 {
     kff2hle_ui = &kff2_ui;
+    if (resources_register_int(resources_int) < 0) {
+        return -1;
+    }
     return resources_register_string(resources_string);
 }
 
@@ -852,12 +878,7 @@ void kff2hle_resources_shutdown(void)
 {
     kff2hle_ui = NULL;
     fw_stop();
-    if (kff2_sd != NULL) {
-        fclose(kff2_sd);
-        kff2_sd = NULL;
-    }
-    lib_free(kff2_sd_name);
-    kff2_sd_name = NULL;
+    kff2_sd_release();
     lib_free(kff2_launcher_file);
     kff2_launcher_file = NULL;
     lib_free(kff2_sd_image);
@@ -872,6 +893,12 @@ static const cmdline_option_t cmdline_options[] =
     { "-kff2sd", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "KFF2SDImage", NULL,
       "<Name>", "KFF2 (HLE): SD card image (used by the settings page; -cartkff2 <Name> inserts directly)" },
+    { "-kff2sdwrite", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "KFF2SDWrite", (resource_value_t)1,
+      NULL, "KFF2 (HLE): allow writing to a USB drive used as SD card (Windows, up to 32 GB)" },
+    { "+kff2sdwrite", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "KFF2SDWrite", (resource_value_t)0,
+      NULL, "KFF2 (HLE): USB drive used as SD card read-only" },
     CMDLINE_LIST_END
 };
 

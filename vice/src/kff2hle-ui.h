@@ -21,6 +21,11 @@ typedef struct kff2hle_ui_s {
     void (*button)(unsigned int button, int pressed);
     /* KFF2HLE_UI_* (may be read without the mainlock) */
     int (*state)(void);
+    /* 1: insert with the image of resource KFF2SDImage, 0: remove (firmware
+       stops, also a CRT started from the launcher goes); mainlock held */
+    int (*insert)(int on);
+    /* 1 if the firmware library brings its launcher (no KFF2LauncherFile) */
+    int (*has_launcher)(void);
 } kff2hle_ui_t;
 
 extern const kff2hle_ui_t *kff2hle_ui;

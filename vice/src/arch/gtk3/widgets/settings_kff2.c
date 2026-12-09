@@ -10,6 +10,7 @@
 /*
  * $VICERES KFF2SDImage         x64 x64sc xscpu64 x128
  * $VICERES KFF2LauncherFile    x64 x64sc xscpu64 x128
+ * $VICERES KFF2SDWrite         x64 x64sc xscpu64 x128
  */
 
 /*
@@ -39,6 +40,54 @@ static GtkWidget *insert_check = NULL;
 
 /** \brief  Label for messages (e.g. no SD image set) */
 static GtkWidget *status_label = NULL;
+
+/** \brief  SD image entry (resource browser), set when a USB drive is chosen */
+static GtkWidget *sd_browser = NULL;
+
+/** \brief  Combo box with the usable USB drives */
+static GtkWidget *usb_combo = NULL;
+
+/** \brief  Fill the USB drive combo box */
+static void fill_usb_combo(void)
+{
+    char paths[8][32];
+    char labels[8][96];
+    int n = 0;
+    int i;
+
+    gtk_combo_box_text_remove_all(GTK_COMBO_BOX_TEXT(usb_combo));
+    if (kff2hle_ui != NULL) {
+        n = kff2hle_ui->usb_list(paths, labels, 8);
+    }
+    if (n == 0) {
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(usb_combo), "",
+                                  "(no USB drive up to 32 GB found)");
+    } else {
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(usb_combo), "",
+                                  "(choose a USB drive)");
+        for (i = 0; i < n; i++) {
+            gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(usb_combo), paths[i], labels[i]);
+        }
+    }
+    gtk_combo_box_set_active(GTK_COMBO_BOX(usb_combo), 0);
+}
+
+/** \brief  A USB drive was chosen: use it as SD card */
+static void on_usb_changed(GtkComboBox *combo, gpointer data)
+{
+    const char *path = gtk_combo_box_get_active_id(combo);
+
+    if (path != NULL && *path != '\0') {
+        resources_set_string("KFF2SDImage", path);
+        vice_gtk3_resource_browser_sync(sd_browser);
+    }
+}
+
+/** \brief  Refresh button */
+static void on_usb_refresh(GtkWidget *button, gpointer data)
+{
+    fill_usb_combo();
+}
 
 /** \brief  Show the state of the module in the check button */
 static void update_insert_check(void)
@@ -102,7 +151,7 @@ GtkWidget *settings_kff2_widget_create(GtkWidget *parent)
     gtk_widget_set_halign(label, GTK_ALIGN_START);
     gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 1, 1);
 
-    sd = vice_gtk3_resource_browser_new("KFF2SDImage",
+    sd = sd_browser = vice_gtk3_resource_browser_new("KFF2SDImage",
                                         sd_patterns,
                                         "SD card images",
                                         "Select SD card image (FAT32)",
@@ -110,7 +159,44 @@ GtkWidget *settings_kff2_widget_create(GtkWidget *parent)
                                         NULL);
     gtk_grid_attach(GTK_GRID(grid), sd, 0, row++, 1, 1);
 
-    label = gtk_label_new("A changed image takes effect the next time the module is inserted.");
+    /* USB drive (Windows): only USB/SD bus, up to 32 GB, not the system */
+    {
+        GtkWidget *box = gtk_grid_new();
+        GtkWidget *refresh;
+        GtkWidget *wr;
+
+        gtk_grid_set_column_spacing(GTK_GRID(box), 16);
+        label = gtk_label_new("or USB drive");
+        gtk_widget_set_halign(label, GTK_ALIGN_START);
+        usb_combo = gtk_combo_box_text_new();
+        gtk_widget_set_hexpand(usb_combo, TRUE);
+        refresh = gtk_button_new_with_label("Refresh");
+        gtk_grid_attach(GTK_GRID(box), label, 0, 0, 1, 1);
+        gtk_grid_attach(GTK_GRID(box), usb_combo, 1, 0, 1, 1);
+        gtk_grid_attach(GTK_GRID(box), refresh, 2, 0, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), box, 0, row++, 1, 1);
+        fill_usb_combo();
+        g_signal_connect(usb_combo, "changed", G_CALLBACK(on_usb_changed), NULL);
+        g_signal_connect(refresh, "clicked", G_CALLBACK(on_usb_refresh), NULL);
+
+        wr = vice_gtk3_resource_check_button_new("KFF2SDWrite",
+                "Allow writing to the USB drive (its drive letters are locked "
+                "while the KFF2 uses it)");
+        gtk_grid_attach(GTK_GRID(grid), wr, 0, row++, 1, 1);
+#ifdef _WIN32
+        label = gtk_label_new("USB drives: memory sticks and card readers up to 32 GB "
+                              "with 512 byte sectors. VICE needs administrator rights.");
+#else
+        label = gtk_label_new("USB drives as SD card are only supported on Windows.");
+        gtk_widget_set_sensitive(usb_combo, FALSE);
+        gtk_widget_set_sensitive(refresh, FALSE);
+        gtk_widget_set_sensitive(wr, FALSE);
+#endif
+        gtk_widget_set_halign(label, GTK_ALIGN_START);
+        gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 1, 1);
+    }
+
+    label = gtk_label_new("A changed SD card takes effect the next time the module is inserted.");
     gtk_widget_set_halign(label, GTK_ALIGN_START);
     gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 1, 1);
 

@@ -81,6 +81,10 @@ struct rotation_s {
 
     uint32_t PulseHeadPosition;
 
+    /* P64: fraction of a sample position the head has moved beyond
+       PulseHeadPosition, in units of 1/(reference cycles per revolution) */
+    uint64_t PulseHeadFrac;
+
     uint32_t seed;
 
     uint32_t xorShift32;
@@ -108,6 +112,7 @@ void rotation_init(int freq, unsigned int dnr)
     rotation[dnr].filter_last_state = 0;
     rotation[dnr].write_flux = 0;
     rotation[dnr].PulseHeadPosition = 0;
+    rotation[dnr].PulseHeadFrac = 0;
     rotation[dnr].so_delay = 0;
     rotation[dnr].cycle_index = 0;
     rotation[dnr].ref_advance = 0;
@@ -134,6 +139,7 @@ void rotation_reset(drive_t *drive)
     rotation[dnr].filter_last_state = 0;
     rotation[dnr].write_flux = 0;
     rotation[dnr].PulseHeadPosition = 0;
+    rotation[dnr].PulseHeadFrac = 0;
     rotation[dnr].so_delay = 0;
     rotation[dnr].cycle_index = 0;
     rotation[dnr].ref_advance = 0;
@@ -629,7 +635,7 @@ static inline int rotation_p64_get_delta(drive_t *dptr)
 
     /* normal case */
     if (P64PulseStream->CurrentIndex >= 0) {
-        return P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position - rptr->PulseHeadPosition;
+        return (int)((int64_t)P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position - (int64_t)rptr->PulseHeadPosition);
     }
 
     /* no pulse left before the end of the track: run up to the end of the
@@ -638,13 +644,56 @@ static inline int rotation_p64_get_delta(drive_t *dptr)
     return P64PulseSamplesPerRotation - rptr->PulseHeadPosition;
 }
 
-/* FIXME: RPM related resources "DriveXRPM" and "DriveXwobble" are ignored for p64 */
+/* Speed of the disk for P64 (DriveXRPM and wobble, as for GCR images):
+   reference cycles per revolution.  The head moves
+   P64PulseSamplesPerRotation sample positions in that many reference cycles,
+   i.e. exactly one position per cycle at 300 rpm without wobble. */
+static uint64_t rotation_p64_ref_per_rev(drive_t *dptr)
+{
+    uint64_t tmp = 30000UL * (uint64_t)P64PulseSamplesPerRotation;
+    int64_t r;
+
+    tmp /= dptr->rpm;
+    r = (int64_t)tmp + dptr->wobble_factor;
+    return (r > 0) ? (uint64_t)r : 1;
+}
+
+/* reference cycles until the head has moved 'positions' sample positions */
+static inline CLOCK rotation_p64_cycles_to(const rotation_t *rptr, int64_t positions,
+                                           uint64_t ref_per_rev)
+{
+    uint64_t need;
+
+    if (positions <= 0) {
+        return 0;
+    }
+    need = (uint64_t)positions * ref_per_rev;
+    if (need <= rptr->PulseHeadFrac) {
+        return 0;
+    }
+    need -= rptr->PulseHeadFrac;
+    return (CLOCK)((need + P64PulseSamplesPerRotation - 1) / P64PulseSamplesPerRotation);
+}
+
+/* move the head by 'cycles' reference cycles; returns the positions moved */
+static inline uint32_t rotation_p64_advance(rotation_t *rptr, CLOCK cycles,
+                                            uint64_t ref_per_rev)
+{
+    uint64_t f = rptr->PulseHeadFrac + (uint64_t)cycles * P64PulseSamplesPerRotation;
+    uint32_t moved = (uint32_t)(f / ref_per_rev);
+
+    rptr->PulseHeadFrac = f % ref_per_rev;
+    return moved;
+}
 
 static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
 {
     rotation_t *rptr;
     PP64PulseStream P64PulseStream;
-    CLOCK DeltaPositionToNextPulse, ToDo;
+    CLOCK ToDo, cycles;
+    int64_t DeltaPositionToNextPulse;
+    uint32_t moved;
+    uint64_t ref_per_rev = rotation_p64_ref_per_rev(dptr);
 
     rptr = &rotation[dptr->diskunit->mynumber];
 
@@ -679,7 +728,7 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
             {
                 /* How-Much-16MHz-Clock-Cycles-ToDo-Count logic */
 
-                ToDo = DeltaPositionToNextPulse;
+                ToDo = rotation_p64_cycles_to(rptr, DeltaPositionToNextPulse, ref_per_rev);
                 if (ToDo <= 1) {
                     ToDo = 1;
                 } else {
@@ -783,25 +832,26 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
             {
                 /* Head logic */
 
-                DeltaPositionToNextPulse -= ToDo;
+                moved = rotation_p64_advance(rptr, ToDo, ref_per_rev);
+                DeltaPositionToNextPulse -= moved;
 
                 /* Track wrap handling */
-                rptr->PulseHeadPosition += ToDo;
+                rptr->PulseHeadPosition += moved;
                 if (rptr->PulseHeadPosition >= P64PulseSamplesPerRotation) {
                     rptr->PulseHeadPosition -= P64PulseSamplesPerRotation;
 
+                    /* pulses the head has already passed after the wrap (only
+                       when the disk turns faster than one position per cycle)
+                       are handled below */
                     P64PulseStream->CurrentIndex = P64PulseStream->UsedFirst;
-                    while ((P64PulseStream->CurrentIndex >= 0) &&
-                           (P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position < rptr->PulseHeadPosition)) {
-                        P64PulseStream->CurrentIndex = P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Next;
-                    }
                     DeltaPositionToNextPulse = rotation_p64_get_delta(dptr);
                 }
 
-                /* Next NRZI transition flux pulse handling */
-                if (!DeltaPositionToNextPulse) {
+                /* Next NRZI transition flux pulse handling: every pulse the
+                   head has reached or passed */
+                while (DeltaPositionToNextPulse <= 0) {
                     if ((P64PulseStream->CurrentIndex >= 0) &&
-                        (P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position == rptr->PulseHeadPosition)) {
+                        (P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position <= rptr->PulseHeadPosition)) {
                         uint32_t Strength = P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Strength;
 
                         /* Forward pulse high hit to the decoder logic */
@@ -812,8 +862,11 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
                         }
 
                         P64PulseStream->CurrentIndex = P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Next;
+                        DeltaPositionToNextPulse = rotation_p64_get_delta(dptr);
+                    } else {
+                        DeltaPositionToNextPulse = rotation_p64_get_delta(dptr);
+                        break;
                     }
-                    DeltaPositionToNextPulse = rotation_p64_get_delta(dptr);
                 }
             }
             /****************************************************************************************************************************************/
@@ -831,12 +884,13 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
             {
                 /* How-Much-16MHz-Clock-Cycles-ToDo-Count logic */
 
-                ToDo = DeltaPositionToNextPulse;
+                ToDo = rotation_p64_cycles_to(rptr, DeltaPositionToNextPulse, ref_per_rev);
                 if (ToDo <= 1) {
                     ToDo = 1;
                 } else {
-                    if ((rptr->PulseHeadPosition + ToDo) >= P64PulseSamplesPerRotation) {
-                        ToDo = P64PulseSamplesPerRotation - rptr->PulseHeadPosition;
+                    cycles = rotation_p64_cycles_to(rptr, (int64_t)P64PulseSamplesPerRotation - rptr->PulseHeadPosition, ref_per_rev);
+                    if (cycles < ToDo) {
+                        ToDo = (cycles > 0) ? cycles : 1;
                     }
                     if (ref_cycles < (int)ToDo) {
                         ToDo = ref_cycles;
@@ -907,14 +961,19 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
                 /* Head logic */
 
                 /* Track wrap handling */
-                rptr->PulseHeadPosition += ToDo;
+                rptr->PulseHeadPosition += rotation_p64_advance(rptr, ToDo, ref_per_rev);
                 if (rptr->PulseHeadPosition >= P64PulseSamplesPerRotation) {
                     rptr->PulseHeadPosition -= P64PulseSamplesPerRotation;
                     P64PulseStream->CurrentIndex = P64PulseStream->UsedFirst;
-                    while ((P64PulseStream->CurrentIndex >= 0) &&
-                           (P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position < rptr->PulseHeadPosition)) {
-                        P64PulseStream->CurrentIndex = P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Next;
-                    }
+                }
+
+                /* The write head erases the pulses it has passed without
+                   stopping on them (only when the disk turns faster than one
+                   position per cycle) */
+                while ((P64PulseStream->CurrentIndex >= 0) &&
+                       (P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position < rptr->PulseHeadPosition)) {
+                    P64PulseStreamFreePulse(P64PulseStream, P64PulseStream->CurrentIndex);
+                    dptr->P64_dirty = 1;
                 }
 
                 /* Write head handling */

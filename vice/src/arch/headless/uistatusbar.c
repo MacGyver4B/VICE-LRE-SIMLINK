@@ -50,9 +50,264 @@
 
 #include <stdio.h>
 #include <stdbool.h>
+#include <string.h>
 
+#include "cmdline.h"
+#include "drive.h"
+#include "machine.h"
+#include "log.h"
+#include "maincpu.h"
 #include "uiapi.h"
 #include "uistatusbar.h"
+
+
+/* -drivestatuslog <file>: one line per change of the drive state.
+
+   From the status bar (once per frame, clock of the frame):
+     @<clk> <unit>:<drive> track <half track> <track> side <side> ...
+     @<clk> <unit>:<drive> led <pwm1> <pwm2> ...
+     @<clk> <unit> jam <reason> ...    (drive CPU, as in the GTK status bar)
+     @<clk> main jam <reason> ...      (main CPU)
+     @<clk> <unit>|main jam cleared    (after reset)
+   From the drive's register writes (exact clock, only real changes):
+     @<clk> <unit>:<drive> cpu 1|2 ...       1571: VIA1 PA5, 1 or 2 MHz
+     @<clk> <unit>:<drive> zone 0-3 ...      VIA2 PB5/PB6 speed zone
+     @<clk> <unit>:<drive> fs in|out ...     fast serial direction (1571 VIA1
+                                             PA1, 1581 CIA PA5)
+     @<clk> <unit>:<drive> fs timer <n> ...  CIA timer A started/force-loaded
+                                             with a new value (1571, 1581)
+   Every line ends with
+     dclk=<drive clock> t=<us>
+   <clk> is the main CPU clock (in xdrive: the clock of the disconnected C64,
+   PAL 985248 Hz).  t is the time in microseconds with ps resolution: the
+   time of an external time base if one is registered (drive_statlog_time_fn,
+   e.g. of a bus shared with other emulators), otherwise the
+   main CPU clock divided by the machine's clock rate.
+
+   Resets (the clocks restart there):
+     @<clk> reset main ...          computer only (drives keep running, e.g.
+                                    C64 without "reset goes to IEC")
+     @<clk> reset main+8+9 ...      computer and the listed drives
+     @<clk> reset 8 ...             drive only
+   <clk> is the clock just before the reset, clk_before=<n> repeats it for
+   the main CPU.  Without the option nothing is written and the
+drive hooks cost one pointer check. */
+static FILE *ds_log = NULL;
+static CLOCK ds_reset_base_last = 0;
+
+#define DS_KINDS 4
+static int ds_last[NUM_DISK_UNITS][2][DS_KINDS];
+static void ds_drive_event(unsigned int unit, unsigned int drive,
+                           const char *what, int value,
+                           CLOCK main_clk, CLOCK drive_clk);
+static void ds_drive_reset(unsigned int unit, CLOCK main_clk, CLOCK drive_clk);
+static void ds_machine_reset(int end);
+
+static int ds_log_set(const char *param, void *extra)
+{
+    if (ds_log != NULL && ds_log != stdout) {
+        fclose(ds_log);
+    }
+    ds_log = NULL;
+    drive_statlog_fn = NULL;
+    machine_reset_log_fn = NULL;
+    if (param == NULL || *param == 0) {
+        return 0;
+    }
+    {
+        int u, d, k;
+        for (u = 0; u < NUM_DISK_UNITS; u++) {
+            for (d = 0; d < 2; d++) {
+                for (k = 0; k < DS_KINDS; k++) {
+                    ds_last[u][d][k] = -1;
+                }
+            }
+        }
+    }
+    drive_statlog_fn = ds_drive_event;
+    machine_reset_log_fn = ds_machine_reset;
+    ds_reset_base_last = maincpu_clk_reset_base;
+    if (strcmp(param, "-") == 0) {
+        ds_log = stdout;
+    } else {
+        ds_log = fopen(param, "w");
+        if (ds_log == NULL) {
+            log_error(LOG_DEFAULT, "-drivestatuslog: cannot open '%s'.", param);
+            return -1;
+        }
+    }
+    setvbuf(ds_log, NULL, _IOLBF, 0);
+    return 0;
+}
+
+static const cmdline_option_t ds_cmdline_options[] =
+{
+    { "-drivestatuslog", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      ds_log_set, NULL, NULL, NULL,
+      "<file>", "Write drive track/side and LED changes with the main CPU clock to <file> (- = stdout)" },
+    CMDLINE_LIST_END
+};
+
+/* end a line: drive clock (if any), time in us with ps resolution */
+static void ds_eol(CLOCK main_clk, int unit)
+{
+    uint64_t ps;
+
+    if (unit >= 0 && unit < NUM_DISK_UNITS && diskunit_context[unit] != NULL) {
+        fprintf(ds_log, " dclk=%llu",
+                (unsigned long long)*diskunit_context[unit]->clk_ptr);
+    }
+    if (drive_statlog_time_fn == NULL || !drive_statlog_time_fn((uint64_t)main_clk, &ps)) {
+        long hz = machine_get_cycles_per_second();
+        ps = hz > 0 ? (uint64_t)((long double)main_clk * 1e12L / (long double)hz) : 0;
+    }
+    fprintf(ds_log, " t=%llu.%06llu\n",
+            (unsigned long long)(ps / 1000000u), (unsigned long long)(ps % 1000000u));
+}
+
+/* drive state change from a register write (see drive_statlog()) */
+
+static void ds_drive_event(unsigned int unit, unsigned int drive,
+                           const char *what, int value,
+                           CLOCK main_clk, CLOCK drive_clk)
+{
+    int k;
+
+    if (ds_log == NULL || unit >= NUM_DISK_UNITS || drive > 1) {
+        return;
+    }
+    if (strcmp(what, "cpu") == 0) {
+        k = 0;
+    } else if (strcmp(what, "zone") == 0) {
+        k = 1;
+    } else if (strcmp(what, "fs") == 0) {
+        k = 2;
+    } else {
+        k = 3;  /* fstimer */
+    }
+    if (k == 3 && strcmp(what, "reset") == 0) {
+        ds_drive_reset(unit, main_clk, drive_clk);
+        return;
+    }
+    if (ds_last[unit][drive][k] == value) {
+        return;     /* only real changes */
+    }
+    ds_last[unit][drive][k] = value;
+    fprintf(ds_log, "@%llu %u:%u ", (unsigned long long)main_clk, unit + 8, drive);
+    switch (k) {
+        case 0: fprintf(ds_log, "cpu %d", value); break;
+        case 1: fprintf(ds_log, "zone %d", value); break;
+        case 2: fprintf(ds_log, "fs %s", value ? "out" : "in"); break;
+        default: fprintf(ds_log, "fs timer %d", value); break;
+    }
+    fprintf(ds_log, " dclk=%llu", (unsigned long long)drive_clk);
+    ds_eol(main_clk, -1);   /* time of the event itself, not of the frame */
+}
+
+/* resets: drive resets during a reset of the machine are collected and
+   written as one line */
+static int ds_in_main_reset = 0;
+static char ds_reset_units[64];
+
+static void ds_machine_reset(int end)
+{
+    CLOCK before;
+
+    if (ds_log == NULL) {
+        return;
+    }
+    if (!end) {
+        ds_in_main_reset = 1;
+        ds_reset_units[0] = 0;
+        return;
+    }
+    ds_in_main_reset = 0;
+    /* maincpu_clk has already restarted: the clock before the reset is the
+       growth of maincpu_clk_reset_base since the last reset */
+    before = maincpu_clk_reset_base - ds_reset_base_last;
+    ds_reset_base_last = maincpu_clk_reset_base;
+    fprintf(ds_log, "@%llu reset main%s clk_before=%llu",
+            (unsigned long long)before, ds_reset_units,
+            (unsigned long long)before);
+    ds_eol(before, -1);
+}
+
+static void ds_drive_reset(unsigned int unit, CLOCK main_clk, CLOCK drive_clk)
+{
+    size_t n = strlen(ds_reset_units);
+    int d;
+
+    if (diskunit_context[unit] == NULL || !diskunit_context[unit]->enable) {
+        return;     /* drive switched off */
+    }
+    for (d = 0; d < 2; d++) {
+        int k;
+        for (k = 0; k < DS_KINDS; k++) {
+            ds_last[unit][d][k] = -1;   /* state starts over */
+        }
+    }
+    if (ds_in_main_reset) {
+        snprintf(ds_reset_units + n, sizeof ds_reset_units - n, "+%u", unit + 8);
+        return;
+    }
+    fprintf(ds_log, "@%llu reset %u dclk=%llu",
+            (unsigned long long)main_clk, unit + 8, (unsigned long long)drive_clk);
+    ds_eol(main_clk, -1);
+}
+
+static bool ds_main_jammed = false;
+static bool ds_drive_jammed[NUM_DISK_UNITS];
+
+static void ds_jam_line(const char *who, int unit, const char *reason)
+{
+    size_t n;
+
+    while (*reason == ' ') {
+        reason++;
+    }
+    n = strlen(reason);
+    while (n > 0 && reason[n - 1] == ' ') {
+        n--;
+    }
+    fprintf(ds_log, "@%llu %s jam %.*s",
+            (unsigned long long)maincpu_clk, who, (int)n, reason);
+    ds_eol(maincpu_clk, unit);
+}
+
+/* Called once per frame and from the JAM dialog: write JAM state changes
+   of the main CPU and the drive CPUs. */
+void uistatusbar_check_jam(void)
+{
+    int i;
+    char who[8];
+
+    if (ds_log == NULL) {
+        return;
+    }
+    if (machine_is_jammed() != ds_main_jammed) {
+        ds_main_jammed = !ds_main_jammed;
+        ds_jam_line("main", -1, ds_main_jammed && machine_jam_reason() != NULL
+                    ? machine_jam_reason() : "cleared");
+    }
+    for (i = 0; i < NUM_DISK_UNITS; i++) {
+        if (drive_is_jammed(i) != ds_drive_jammed[i]) {
+            ds_drive_jammed[i] = !ds_drive_jammed[i];
+            snprintf(who, sizeof who, "%d", i + 8);
+            ds_jam_line(who, i, ds_drive_jammed[i] && drive_jam_reason(i) != NULL
+                        ? drive_jam_reason(i) : "cleared");
+        }
+    }
+}
+
+int uistatusbar_cmdline_options_init(void)
+{
+    return cmdline_register_options(ds_cmdline_options);
+}
+
+void uistatusbar_shutdown(void)
+{
+    ds_log_set(NULL, NULL);
+}
 
 
 /** \brief Statusbar API function to register an elapsed time.
@@ -214,7 +469,13 @@ void ui_display_drive_led(unsigned int drive_number,
                           unsigned int pwm1,
                           unsigned int led_pwm2)
 {
-    /* printf("%s\n", __func__); */
+    if (ds_log == NULL) {
+        return;
+    }
+    fprintf(ds_log, "@%llu %u:%u led %u %u",
+            (unsigned long long)maincpu_clk, drive_number + 8, drive_base,
+            pwm1, led_pwm2);
+    ds_eol(maincpu_clk, (int)drive_number);
 }
 
 
@@ -234,7 +495,14 @@ void ui_display_drive_track(unsigned int drive_number,
                             unsigned int half_track_number,
                             unsigned int drive_side)
 {
-    /* printf("%s\n", __func__); */
+    if (ds_log == NULL) {
+        return;
+    }
+    fprintf(ds_log, "@%llu %u:%u track %u %u.%u side %u",
+            (unsigned long long)maincpu_clk, drive_number + 8, drive_base,
+            half_track_number, half_track_number / 2,
+            (half_track_number & 1) ? 5u : 0u, drive_side);
+    ds_eol(maincpu_clk, (int)drive_number);
 }
 
 

@@ -153,12 +153,14 @@ static void store_pra(via_context_t *via_context, uint8_t byte, uint8_t oldpa_va
         || dc->type == DRIVE_TYPE_1571CR) {
         if ((oldpa_value ^ byte) & 0x20) {
             drivesync_set_1571(dc, byte & 0x20);
+            drive_statlog(dc, "cpu", (byte & 0x20) ? 2 : 1);
         }
         if ((oldpa_value ^ byte) & 0x04) {
             glue1571_side_set((byte >> 2) & 1, via1p->drive);
         }
         if ((oldpa_value ^ byte) & 0x02) {
             iec_fast_drive_direction(byte & 2, via1p->number);
+            drive_statlog(dc, "fs", (byte & 2) ? 1 : 0);
         }
     } else {
         switch (dc->parallel_cable) {

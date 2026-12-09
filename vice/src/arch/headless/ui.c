@@ -103,6 +103,9 @@ int ui_cmdline_options_init(void)
 {
     /* printf("%s\n", __func__); */
 
+    if (uistatusbar_cmdline_options_init() < 0) {
+        return -1;
+    }
     return cmdline_register_options(cmdline_options_common);
 }
 
@@ -194,6 +197,9 @@ ui_jam_action_t ui_jam_dialog(const char *format, ...)
 
     lib_free(buffer);
 
+    /* JAM flag is already set here: log it with the exact clock */
+    uistatusbar_check_jam();
+
     /* the headless UI ignores this */
     return MACHINE_JAM_ACTION_QUIT; /* quit emulator */
 }
@@ -239,6 +245,7 @@ void ui_resources_shutdown(void)
  */
 void ui_shutdown(void)
 {
+    uistatusbar_shutdown();
     /* log_verbose(LOG_DEFAULT, "%s", __func__); */
 }
 

@@ -759,7 +759,7 @@ x64_libs =  \
 	$(zmbv_lib)
 
 x64_SOURCES = $(base_sources) $(midi_sources)
-x64_LDADD = $(x64_libs) $(emu_extlibs) @TFE_LIBS@ @NETPLAY_LIBS@ $(X64_RES)
+x64_LDADD = $(x64_libs) @KFF2HLE_LIBS@ $(emu_extlibs) @TFE_LIBS@ @NETPLAY_LIBS@ $(X64_RES)
 x64_DEPENDENCIES = $(x64_libs)
 if HAVE_DEBUG
 if MACOS_COMPILE
@@ -817,7 +817,7 @@ x64sc_libs =  \
 	$(zmbv_lib)
 
 x64sc_SOURCES = $(base_sources) $(midi_sources)
-x64sc_LDADD = $(x64sc_libs) $(emu_extlibs) @TFE_LIBS@ @NETPLAY_LIBS@ $(X64SC_RES)
+x64sc_LDADD = $(x64sc_libs) @KFF2HLE_LIBS@ $(emu_extlibs) @TFE_LIBS@ @NETPLAY_LIBS@ $(X64SC_RES)
 x64sc_DEPENDENCIES = $(x64sc_libs)
 if HAVE_DEBUG
 if MACOS_COMPILE
@@ -939,7 +939,7 @@ xscpu64_libs =  \
 	$(zmbv_lib)
 
 xscpu64_SOURCES = $(base_sources) $(midi_sources)
-xscpu64_LDADD = $(xscpu64_libs) $(emu_extlibs) @TFE_LIBS@ @NETPLAY_LIBS@ $(XSCPU64_RES)
+xscpu64_LDADD = $(xscpu64_libs) @KFF2HLE_LIBS@ $(emu_extlibs) @TFE_LIBS@ @NETPLAY_LIBS@ $(XSCPU64_RES)
 xscpu64_DEPENDENCIES = $(xscpu64_libs)
 if HAVE_DEBUG
 if MACOS_COMPILE
@@ -1001,7 +1001,7 @@ x128_libs =  \
 	$(zmbv_lib)
 
 x128_SOURCES = $(base_sources) $(midi_sources)
-x128_LDADD = $(x128_libs) $(emu_extlibs) @TFE_LIBS@ @NETPLAY_LIBS@ $(X128_RES)
+x128_LDADD = $(x128_libs) @KFF2HLE_LIBS@ $(emu_extlibs) @TFE_LIBS@ @NETPLAY_LIBS@ $(X128_RES)
 x128_DEPENDENCIES = $(x128_libs)
 if HAVE_DEBUG
 if MACOS_COMPILE

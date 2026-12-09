@@ -138,6 +138,7 @@ libwidgets_a_SOURCES = \
 	settings_host_display.c \
 	settings_hotkeys.c \
 	settings_ide64.c \
+	settings_kff2.c \
 	settings_ieee488.c \
 	settings_ieeeflash64.c \
 	settings_io.c \
@@ -316,6 +317,7 @@ EXTRA_DIST = \
 	settings_host_display.h \
 	settings_hotkeys.h \
 	settings_ide64.h \
+	settings_kff2.h \
 	settings_ieee488.h \
 	settings_ieeeflash64.h \
 	settings_io.h \

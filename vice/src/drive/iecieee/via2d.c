@@ -320,6 +320,7 @@ static void store_prb(via_context_t *via_context, uint8_t byte, uint8_t poldpb,
 
     if ((poldpb ^ byte) & 0x60) {   /* Zone bits */
         rotation_speed_zone_set((byte >> 5) & 0x3, via2p->number);
+        drive_statlog((diskunit_context_t *)(via_context->context), "zone", (byte >> 5) & 0x3);
     }
 #define PB_MOTOR_ON     BRA_MOTOR_ON
     if ((poldpb ^ byte) & PB_MOTOR_ON) {   /* Motor on/off */

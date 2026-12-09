@@ -409,6 +409,10 @@ static void undump_pcr(via_context_t *via_context, uint8_t byte)
     drv->read_write_mode = via_context->cb2_out_state ? 0x20 : 0;
     drv->byte_ready_active = (drv->byte_ready_active & ~BRA_BYTE_READY)
                              | (via_context->ca2_out_state ? BRA_BYTE_READY : 0);
+    /* the port A input latch is not part of the snapshot: arm it, so the
+       next BYTE READY latches a fresh byte */
+    drv->pa_latch = drv->GCR_read;
+    drv->pa_latch_armed = 1;
 }
 
 static void undump_acr(via_context_t *via_context, uint8_t byte)
@@ -483,8 +487,21 @@ static uint8_t read_pra(via_context_t *via_context, uint16_t addr, bool peek_onl
         via2p->drive->byte_ready_level = 0;
     }
 
-    byte = ((via2p->drive->GCR_read & ~(via_context->via[VIA_DDRA]))
-           | (via_context->via[VIA_PRA] & via_context->via[VIA_DDRA]));
+    {
+        /* Port A input latching (ACR bit 0, set by the DOS): once a byte has
+           been latched, it stays until the next handshake read ($1C01);
+           without a latched byte the port is transparent. Real hardware
+           behaviour, see VICE bug #582. */
+        uint8_t in = via2p->drive->GCR_read;
+        if ((via_context->via[VIA_ACR] & 0x01) && !via2p->drive->pa_latch_armed) {
+            in = via2p->drive->pa_latch;
+        }
+        if (!peek_only && addr == VIA_PRA) {
+            via2p->drive->pa_latch_armed = 1;
+        }
+        byte = ((in & ~(via_context->via[VIA_DDRA]))
+               | (via_context->via[VIA_PRA] & via_context->via[VIA_DDRA]));
+    }
 #if 0
     printf("(%u)%02x", via2p->drive->GCR_head_offset/8, via2p->drive->GCR_read);
     if (byte != via2p->drive->GCR_read) printf("[%02x]", byte);

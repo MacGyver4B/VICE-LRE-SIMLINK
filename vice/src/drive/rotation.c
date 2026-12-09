@@ -35,6 +35,11 @@
 #include "lib.h"
 #include "rotation.h"
 #include "types.h"
+
+/* BYTE READY also drives CA1 of VIA2: latch the completed byte if the latch
+   was re-armed by a handshake read of port A since the last latch. */
+#define ROTATION_PA_LATCH(d) \
+    do { if ((d)->pa_latch_armed) { (d)->pa_latch = (d)->GCR_read; (d)->pa_latch_armed = 0; } } while (0)
 #include "p64.h"
 
 #include <stdlib.h>
@@ -406,6 +411,7 @@ static void rotation_1541_gcr(drive_t *dptr, CLOCK ref_cycles)
                 rptr->so_delay -= todo;
                 if (!rptr->so_delay) {
                     dptr->byte_ready_edge = 1;
+                    ROTATION_PA_LATCH(dptr);
                     dptr->byte_ready_level = 1;
                 }
             }
@@ -516,6 +522,7 @@ static void rotation_1541_gcr(drive_t *dptr, CLOCK ref_cycles)
                 rptr->so_delay -= todo;
                 if (!rptr->so_delay) {
                     dptr->byte_ready_edge = 1;
+                    ROTATION_PA_LATCH(dptr);
                     dptr->byte_ready_level = 1;
                 }
             }
@@ -699,6 +706,7 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
                     rptr->so_delay -= ToDo;
                     if (!rptr->so_delay) {
                         dptr->byte_ready_edge = 1;
+                    ROTATION_PA_LATCH(dptr);
                         dptr->byte_ready_level = 1;
                     }
                 }
@@ -847,6 +855,7 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
                     rptr->so_delay -= ToDo;
                     if (!rptr->so_delay) {
                         dptr->byte_ready_edge = 1;
+                    ROTATION_PA_LATCH(dptr);
                         dptr->byte_ready_level = 1;
                     }
                 }
@@ -1059,6 +1068,7 @@ static void rotation_1541_simple(drive_t *dptr)
                     rptr->last_write_data = dptr->GCR_read;
                     if ((dptr->byte_ready_active & BRA_BYTE_READY) != 0) {
                         dptr->byte_ready_edge = 1;
+                    ROTATION_PA_LATCH(dptr);
                         dptr->byte_ready_level = 1;
                     }
                 }
@@ -1090,6 +1100,7 @@ static void rotation_1541_simple(drive_t *dptr)
                 rptr->last_write_data = dptr->GCR_write_value;
                 if ((dptr->byte_ready_active & BRA_BYTE_READY) != 0) {
                     dptr->byte_ready_edge = 1;
+                    ROTATION_PA_LATCH(dptr);
                     dptr->byte_ready_level = 1;
                 }
             }

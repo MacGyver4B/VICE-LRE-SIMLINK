@@ -1,0 +1,106 @@
+From 64c14a94336bd2f1d66990aba27089c980f52bca Mon Sep 17 00:00:00 2001
+From: "Claude (natas)" <noreply@anthropic.com>
+Date: Tue, 8 Dec 2026 14:05:12 +0100
+Subject: [PATCH] HLE: timer periodic like SysTick, no waits with an expired
+ deadline
+
+Anlass: x64sc-kff2 ~30x langsamer, sobald der Wedge aktiv ist (RFDC-Tests).
+The disk loop starts timer_start_ms(175) once and polls timer_elapsed();
+on the hardware SysTick reloads, COUNTFLAG is set once per period. The HLE
+timer was one-shot: after 175 ms the deadline stayed in the past and every
+kff_get_reply() -> hle_yield() woke the firmware again one cycle later
+(one thread hand-over per emulated cycle). Measured idle at READY with the
+wedge active: 2M cycles 62 s before, 40M cycles 6 s after.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ firmware/hle/hle_hal.c | 42 +++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 37 insertions(+), 5 deletions(-)
+
+diff --git a/firmware/hle/hle_hal.c b/firmware/hle/hle_hal.c
+index 28f9c31..b598972 100644
+--- a/firmware/hle/hle_hal.c
++++ b/firmware/hle/hle_hal.c
+@@ -69,6 +69,7 @@ static void hle_log(const char *text)
+ static bool hle_menu_button_irq;    // Menu button restarts to menu
+ static bool hle_reset_detect;       // C64 reset restarts the firmware
+ static u64 hle_timer_deadline;      // 0 = no timer running
++static u64 hle_timer_period;        // reload value like SysTick (periodic)
+ static bool hle_own_reset;          // C64 reset by the firmware itself
+ static bool hle_crt_attached;       // Cartridge started in VICE
+ 
+@@ -150,19 +151,50 @@ static void hle_yield(void)
+ /******************************************************************************
+ * Timer and delays (emulated time only)
+ ******************************************************************************/
++// Like VAL = 0 on the SysTick: the running period starts again, the timer
++// keeps running (a timer that was never started stays stopped)
+ static inline void timer_reset(void)
+ {
+-    hle_timer_deadline = 0;
++    hle_timer_deadline = hle_timer_period ?
++        hle_clk() + hle_timer_period + 1 : 0;
+ }
+ 
++// SysTick on the hardware reloads itself: the timer is periodic, and
++// timer_elapsed() (COUNTFLAG) is true once per period
+ static inline void timer_start_us(u32 us)
+ {
+-    hle_timer_deadline = hle_clk() + hle_us_to_clk(us) + 1;
++    hle_timer_period = hle_us_to_clk(us);
++    hle_timer_deadline = hle_clk() + hle_timer_period + 1;
+ }
+ 
+ static inline void timer_start_ms(u32 ms)
+ {
+-    hle_timer_deadline = hle_clk() + hle_ms_to_clk(ms) + 1;
++    hle_timer_period = hle_ms_to_clk(ms);
++    hle_timer_deadline = hle_clk() + hle_timer_period + 1;
++}
++
++// Deadline reached: count it once (like reading COUNTFLAG) and start the next
++// period, so a waiting loop never gets a deadline in the past
++static bool hle_timer_expired(void)
++{
++    u64 now = hle_clk();
++    if (now < hle_timer_deadline)
++    {
++        return false;
++    }
++
++    if (hle_timer_period)
++    {
++        while (hle_timer_deadline <= now)
++        {
++            hle_timer_deadline += hle_timer_period;
++        }
++    }
++    else
++    {
++        hle_timer_deadline = 0;
++    }
++    return true;
+ }
+ 
+ // Like on the hardware a check without waiting. Only when it is polled again
+@@ -171,7 +203,7 @@ static inline void timer_start_ms(u32 ms)
+ // meantime would only be seen after the deadline
+ static bool timer_elapsed(void)
+ {
+-    if (!hle_timer_deadline || hle_clk() >= hle_timer_deadline)
++    if (!hle_timer_deadline || hle_timer_expired())
+     {
+         return true;
+     }
+@@ -181,7 +213,7 @@ static bool timer_elapsed(void)
+         hle_yield();
+     }
+ 
+-    return hle_clk() >= hle_timer_deadline;
++    return hle_timer_expired();
+ }
+ 
+ static void hle_delay_clk(u64 clk)
+-- 
+2.43.0
+

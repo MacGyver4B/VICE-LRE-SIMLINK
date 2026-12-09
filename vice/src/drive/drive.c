@@ -251,6 +251,8 @@ int drive_init(void)
             P64ImageCreate(drive->p64);
             drive->byte_ready_level = 1;
             drive->byte_ready_edge = 1;
+            drive->pa_latch = 0;
+            drive->pa_latch_armed = 1;
             drive->GCR_dirty_track = 0;
             drive->GCR_write_value = 0x55;
             drive->GCR_track_start_ptr = NULL;

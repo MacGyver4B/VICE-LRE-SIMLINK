@@ -386,6 +386,11 @@ typedef struct drive_s {
     int wobble_amplitude;   /* from the resource */
     int true_emulation;     /* from the resource */
 
+    /* VIA2 port A input latch (CA1 = BYTE READY): with latching enabled the
+       first byte completed after the last handshake read of $1C01 is held
+       until the next such read; further bytes do not change it. */
+    uint8_t pa_latch;
+    int pa_latch_armed;
 } drive_t;
 
 

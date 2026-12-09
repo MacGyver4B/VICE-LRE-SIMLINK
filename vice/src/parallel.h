@@ -64,6 +64,31 @@ extern uint8_t parallel_bus;       /* data lines */
 #define PARALLEL_DRV1   0x08
 #define PARALLEL_DRV2   0x10
 #define PARALLEL_DRV3   0x20
+#define PARALLEL_EXT    0x40    /* an additional device (e.g. outside VICE) */
+
+/* Lines, for listeners */
+#define PARALLEL_LINE_EOI   0x01
+#define PARALLEL_LINE_DAV   0x02
+#define PARALLEL_LINE_NRFD  0x04
+#define PARALLEL_LINE_NDAC  0x08
+#define PARALLEL_LINE_ATN   0x10
+#define PARALLEL_LINE_BUS   0x20    /* data lines */
+
+/* Listeners are called before and after every change of a handshake line or
+   of the data lines.  who: mask of the device that changes it (PARALLEL_*),
+   line: PARALLEL_LINE_*.  Either function may be NULL. */
+typedef struct parallel_listener_s {
+    void (*before)(uint8_t who, int line);
+    void (*after)(uint8_t who, int line);
+} parallel_listener_t;
+
+int parallel_listener_add(const parallel_listener_t *listener);    /* 0 = ok */
+void parallel_listener_remove(const parallel_listener_t *listener);
+
+/* data lines of an additional device (PARALLEL_EXT); 0xff = released */
+void parallel_ext_set_bus(uint8_t b);
+/* data lines without the additional device */
+uint8_t parallel_bus_without_ext(void);
 
 /* methods to set handshake lines active for the devices */
 void parallel_set_eoi(uint8_t mask);

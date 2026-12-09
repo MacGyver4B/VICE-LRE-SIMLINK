@@ -493,14 +493,77 @@ static const State_t State[NSTATE] = {
 #define PARALLEL_LINE_DEBUG_SET(line, linecap)
 #endif
 
+/* ------------------------------------------------------------------------- */
+/* Listeners: told before and after every change of a handshake line or of
+   the data lines, e.g. for devices that react to edges (CBM 8061/8062/8070)
+   or that live outside VICE.  'who' is the mask of the device that made the
+   change (PARALLEL_*), 'line' the line (PARALLEL_LINE_*). */
+
+#define PARALLEL_LISTENERS_MAX 4
+
+static const parallel_listener_t *parallel_listeners[PARALLEL_LISTENERS_MAX];
+static int parallel_listeners_num = 0;
+
+int parallel_listener_add(const parallel_listener_t *listener)
+{
+    int i;
+
+    for (i = 0; i < parallel_listeners_num; i++) {
+        if (parallel_listeners[i] == listener) {
+            return 0;
+        }
+    }
+    if (parallel_listeners_num >= PARALLEL_LISTENERS_MAX) {
+        return -1;
+    }
+    parallel_listeners[parallel_listeners_num++] = listener;
+    return 0;
+}
+
+void parallel_listener_remove(const parallel_listener_t *listener)
+{
+    int i;
+
+    for (i = 0; i < parallel_listeners_num; i++) {
+        if (parallel_listeners[i] == listener) {
+            parallel_listeners[i] = parallel_listeners[--parallel_listeners_num];
+            return;
+        }
+    }
+}
+
+static void parallel_listeners_before(uint8_t who, int line)
+{
+    int i;
+
+    for (i = 0; i < parallel_listeners_num; i++) {
+        if (parallel_listeners[i]->before != NULL) {
+            parallel_listeners[i]->before(who, line);
+        }
+    }
+}
+
+static void parallel_listeners_after(uint8_t who, int line)
+{
+    int i;
+
+    for (i = 0; i < parallel_listeners_num; i++) {
+        if (parallel_listeners[i]->after != NULL) {
+            parallel_listeners[i]->after(who, line);
+        }
+    }
+}
+
 void parallel_set_eoi(uint8_t mask)
 {
 #ifdef DEBUG
     uint8_t old = parallel_eoi;
 #endif
+    parallel_listeners_before(mask, PARALLEL_LINE_EOI);
     parallel_eoi |= mask;
 
     PARALLEL_LINE_DEBUG_SET(eoi, EOI)
+    parallel_listeners_after(mask, PARALLEL_LINE_EOI);
 }
 
 void parallel_clr_eoi(uint8_t mask)
@@ -508,9 +571,11 @@ void parallel_clr_eoi(uint8_t mask)
 #ifdef DEBUG
     uint8_t old = parallel_eoi;
 #endif
+    parallel_listeners_before((uint8_t)~mask, PARALLEL_LINE_EOI);
     parallel_eoi &= mask;
 
     PARALLEL_LINE_DEBUG_CLR(eoi, EOI)
+    parallel_listeners_after((uint8_t)~mask, PARALLEL_LINE_EOI);
 }
 
 static void parallel_atn_signal(int st)
@@ -526,10 +591,14 @@ static void parallel_atn_signal(int st)
 
 void parallel_set_atn(uint8_t mask)
 {
-    uint8_t old = parallel_atn;
+    uint8_t old;
+
+    parallel_listeners_before(mask, PARALLEL_LINE_ATN);
+    old = parallel_atn;
     parallel_atn |= mask;
 
     PARALLEL_LINE_DEBUG_SET(atn, ATN)
+    parallel_listeners_after(mask, PARALLEL_LINE_ATN);
 
     /* if ATN went active, signal to attached devices */
     if (!old) {
@@ -542,10 +611,14 @@ void parallel_set_atn(uint8_t mask)
 
 void parallel_clr_atn(uint8_t mask)
 {
-    uint8_t old = parallel_atn;
+    uint8_t old;
+
+    parallel_listeners_before((uint8_t)~mask, PARALLEL_LINE_ATN);
+    old = parallel_atn;
     parallel_atn &= mask;
 
     PARALLEL_LINE_DEBUG_CLR(atn, ATN)
+    parallel_listeners_after((uint8_t)~mask, PARALLEL_LINE_ATN);
 
     /* if ATN went inactive, signal to attached devices */
     if (old && !parallel_atn) {
@@ -591,10 +664,14 @@ void parallel_restore_clr_atn(uint8_t mask)
 
 void parallel_set_dav(uint8_t mask)
 {
-    uint8_t old = parallel_dav;
+    uint8_t old;
+
+    parallel_listeners_before(mask, PARALLEL_LINE_DAV);
+    old = parallel_dav;
     parallel_dav |= mask;
 
     PARALLEL_LINE_DEBUG_SET(dav, DAV)
+    parallel_listeners_after(mask, PARALLEL_LINE_DAV);
 
     if (parallel_emu && !old) {
         DoTrans(DAV_true);
@@ -603,10 +680,14 @@ void parallel_set_dav(uint8_t mask)
 
 void parallel_clr_dav(uint8_t mask)
 {
-    uint8_t old = parallel_dav;
+    uint8_t old;
+
+    parallel_listeners_before((uint8_t)~mask, PARALLEL_LINE_DAV);
+    old = parallel_dav;
     parallel_dav &= mask;
 
     PARALLEL_LINE_DEBUG_CLR(dav, DAV)
+    parallel_listeners_after((uint8_t)~mask, PARALLEL_LINE_DAV);
 
     if (parallel_emu && old && !parallel_dav) {
         DoTrans(DAV_false);
@@ -615,10 +696,14 @@ void parallel_clr_dav(uint8_t mask)
 
 void parallel_set_nrfd(uint8_t mask)
 {
-    uint8_t old = parallel_nrfd;
+    uint8_t old;
+
+    parallel_listeners_before(mask, PARALLEL_LINE_NRFD);
+    old = parallel_nrfd;
     parallel_nrfd |= mask;
 
     PARALLEL_LINE_DEBUG_SET(nrfd, NRFD)
+    parallel_listeners_after(mask, PARALLEL_LINE_NRFD);
 
     if (parallel_emu && !old) {
         DoTrans(NRFD_true);
@@ -627,10 +712,14 @@ void parallel_set_nrfd(uint8_t mask)
 
 void parallel_clr_nrfd(uint8_t mask)
 {
-    uint8_t old = parallel_nrfd;
+    uint8_t old;
+
+    parallel_listeners_before((uint8_t)~mask, PARALLEL_LINE_NRFD);
+    old = parallel_nrfd;
     parallel_nrfd &= mask;
 
     PARALLEL_LINE_DEBUG_CLR(nrfd, NRFD)
+    parallel_listeners_after((uint8_t)~mask, PARALLEL_LINE_NRFD);
 
     if (parallel_emu && old && !parallel_nrfd) {
         DoTrans(NRFD_false);
@@ -639,10 +728,14 @@ void parallel_clr_nrfd(uint8_t mask)
 
 void parallel_set_ndac(uint8_t mask)
 {
-    uint8_t old = parallel_ndac;
+    uint8_t old;
+
+    parallel_listeners_before(mask, PARALLEL_LINE_NDAC);
+    old = parallel_ndac;
     parallel_ndac |= mask;
 
     PARALLEL_LINE_DEBUG_SET(ndac, NDAC)
+    parallel_listeners_after(mask, PARALLEL_LINE_NDAC);
 
     if (parallel_emu && !old) {
         DoTrans(NDAC_true);
@@ -651,10 +744,14 @@ void parallel_set_ndac(uint8_t mask)
 
 void parallel_clr_ndac(uint8_t mask)
 {
-    uint8_t old = parallel_ndac;
+    uint8_t old;
+
+    parallel_listeners_before((uint8_t)~mask, PARALLEL_LINE_NDAC);
+    old = parallel_ndac;
     parallel_ndac &= mask;
 
     PARALLEL_LINE_DEBUG_CLR(ndac, NDAC)
+    parallel_listeners_after((uint8_t)~mask, PARALLEL_LINE_NDAC);
 
     if (parallel_emu && old && !parallel_ndac) {
         DoTrans(NDAC_false);
@@ -678,63 +775,81 @@ void parallel_clr_ndac(uint8_t mask)
 static uint8_t par_emu_bus = 0xff;
 static uint8_t par_cpu_bus = 0xff;
 static uint8_t par_drv_bus[NUM_DISK_UNITS] = { 0xff, 0xff, 0xff, 0xff };
+static uint8_t par_ext_bus = 0xff;
+
+/* data lines as driven by the devices VICE emulates itself (without the
+   additional device PARALLEL_EXT) */
+uint8_t parallel_bus_without_ext(void)
+{
+    return par_emu_bus & par_cpu_bus &
+           par_drv_bus[0] & par_drv_bus[1] &
+           par_drv_bus[2] & par_drv_bus[3];
+}
+
+static void parallel_recalc_bus(uint8_t who)
+{
+    parallel_bus = parallel_bus_without_ext() & par_ext_bus;
+    parallel_listeners_after(who, PARALLEL_LINE_BUS);
+}
+
+/* data lines of an additional device (PARALLEL_EXT), 0xff = released */
+void parallel_ext_set_bus(uint8_t b)
+{
+    parallel_listeners_before(PARALLEL_EXT, PARALLEL_LINE_BUS);
+    par_ext_bus = b;
+    parallel_recalc_bus(PARALLEL_EXT);
+}
 
 void parallel_emu_set_bus(uint8_t b)
 {
+    parallel_listeners_before(PARALLEL_EMU, PARALLEL_LINE_BUS);
     par_emu_bus = b;
-    parallel_bus = par_emu_bus & par_cpu_bus &
-                   par_drv_bus[0] & par_drv_bus[1] &
-                   par_drv_bus[2] & par_drv_bus[3];
+    parallel_recalc_bus(PARALLEL_EMU);
 
     PARALLEL_DEBUG_SET_BUS(emu)
 }
 
 void parallel_cpu_set_bus(uint8_t b)
 {
+    parallel_listeners_before(PARALLEL_CPU, PARALLEL_LINE_BUS);
     par_cpu_bus = b;
-    parallel_bus = par_emu_bus & par_cpu_bus &
-                   par_drv_bus[0] & par_drv_bus[1] &
-                   par_drv_bus[2] & par_drv_bus[3];
+    parallel_recalc_bus(PARALLEL_CPU);
 
     PARALLEL_DEBUG_SET_BUS(cpu)
 }
 
 void parallel_drv0_set_bus(uint8_t b)
 {
+    parallel_listeners_before(PARALLEL_DRV0, PARALLEL_LINE_BUS);
     par_drv_bus[0] = b;
-    parallel_bus = par_emu_bus & par_cpu_bus &
-                   par_drv_bus[0] & par_drv_bus[1] &
-                   par_drv_bus[2] & par_drv_bus[3];
+    parallel_recalc_bus(PARALLEL_DRV0);
 
     PARALLEL_DEBUG_SET_BUS(drv0)
 }
 
 void parallel_drv1_set_bus(uint8_t b)
 {
+    parallel_listeners_before(PARALLEL_DRV1, PARALLEL_LINE_BUS);
     par_drv_bus[1] = b;
-    parallel_bus = par_emu_bus & par_cpu_bus &
-                   par_drv_bus[0] & par_drv_bus[1] &
-                   par_drv_bus[2] & par_drv_bus[3];
+    parallel_recalc_bus(PARALLEL_DRV1);
 
     PARALLEL_DEBUG_SET_BUS(drv1)
 }
 
 void parallel_drv2_set_bus(uint8_t b)
 {
+    parallel_listeners_before(PARALLEL_DRV2, PARALLEL_LINE_BUS);
     par_drv_bus[2] = b;
-    parallel_bus = par_emu_bus & par_cpu_bus &
-                   par_drv_bus[0] & par_drv_bus[1] &
-                   par_drv_bus[2] & par_drv_bus[3];
+    parallel_recalc_bus(PARALLEL_DRV2);
 
     PARALLEL_DEBUG_SET_BUS(drv2)
 }
 
 void parallel_drv3_set_bus(uint8_t b)
 {
+    parallel_listeners_before(PARALLEL_DRV3, PARALLEL_LINE_BUS);
     par_drv_bus[3] = b;
-    parallel_bus = par_emu_bus & par_cpu_bus &
-                   par_drv_bus[0] & par_drv_bus[1] &
-                   par_drv_bus[2] & par_drv_bus[3];
+    parallel_recalc_bus(PARALLEL_DRV3);
 
     PARALLEL_DEBUG_SET_BUS(drv3)
 }

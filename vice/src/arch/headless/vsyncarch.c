@@ -37,6 +37,7 @@
 #include "videoarch.h"
 
 #include "joystick.h"
+#include "uistatusbar.h"
 
 #ifdef WINDOWS_COMPILE
 #   include "windows.h"
@@ -63,6 +64,7 @@ static int pause_pending = 0;
 
 void vsyncarch_presync(void)
 {
+    uistatusbar_check_jam();
     ui_update_lightpen();
     joystick();
 }

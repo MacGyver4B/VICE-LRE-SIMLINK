@@ -631,6 +631,10 @@ void drive_cpu_trigger_reset(unsigned int dnr)
     }
 
     is_jammed[dnr] = false;
+
+    if (drive_statlog_fn != NULL) {
+        drive_statlog_fn(dnr, 0, "reset", 1, maincpu_clk, *unit->clk_ptr);
+    }
 }
 
 /* called by machine_specific_reset() */
@@ -1069,6 +1073,21 @@ CLOCK drive_event_main_clock_at(diskunit_context_t *unit, CLOCK dclk)
         return 0;
     }
     return cpu->exec_target_clk - (CLOCK)back;
+}
+
+void (*drive_statlog_fn)(unsigned int unit, unsigned int drive,
+                         const char *what, int value,
+                         CLOCK main_clk, CLOCK drive_clk) = NULL;
+
+int (*drive_statlog_time_fn)(uint64_t main_clk, uint64_t *t_ps) = NULL;
+
+void drive_statlog(diskunit_context_t *unit, const char *what, int value)
+{
+    if (drive_statlog_fn == NULL || unit == NULL) {
+        return;
+    }
+    drive_statlog_fn(unit->mynumber, 0, what, value,
+                     drive_event_main_clock(unit), *unit->clk_ptr);
 }
 
 /* run drive cpu for given main clock value */

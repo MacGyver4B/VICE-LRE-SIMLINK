@@ -46,4 +46,7 @@ void rotation_rotate_disk(struct drive_s *dptr);
 uint8_t rotation_sync_found(struct drive_s *dptr);
 void rotation_byte_read(struct drive_s *dptr);
 
+/* -drivestatuslog (debug-tools) */
+void rotation_statlog_mode(struct drive_s *dptr);
+
 #endif

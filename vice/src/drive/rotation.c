@@ -88,6 +88,15 @@ struct rotation_s {
     uint32_t seed;
 
     uint32_t xorShift32;
+
+    /* -drivestatuslog (debug-tools): only used while the log is on */
+    uint32_t statlog_pulses;    /* flux reversals written (P64) */
+    uint32_t statlog_last_rev;  /* cycle_index of the last index pass */
+    int statlog_rev_valid;      /* statlog_last_rev is set */
+    int statlog_writing;        /* last logged head mode: 1 = write */
+    uint32_t statlog_wpos;      /* head position at write on */
+    uint32_t statlog_wpulses;   /* statlog_pulses at write on */
+    uint32_t statlog_windex;    /* cycle_index at write on */
 };
 typedef struct rotation_s rotation_t;
 
@@ -727,6 +736,89 @@ static inline uint32_t rotation_p64_advance(rotation_t *rptr, CLOCK cycles,
     return moved;
 }
 
+/* -drivestatuslog: one line per index pass of a P64 image.  The head
+   passed the index during the current step of ToDo reference cycles,
+   ref_left reference cycles are still to be done after this step. */
+static void rotation_statlog_rev(drive_t *dptr, rotation_t *rptr, CLOCK ToDo,
+                                 CLOCK ref_left, uint64_t ref_per_rev)
+{
+    char text[160];
+    uint32_t excess, wrap_index;
+    CLOCK dclk, back;
+    int ht = dptr->current_half_track;
+
+    /* reference cycles since the head passed the index */
+    excess = (uint32_t)(((uint64_t)rptr->PulseHeadPosition * ref_per_rev) / P64PulseSamplesPerRotation);
+    wrap_index = rptr->cycle_index + (uint32_t)ToDo - excess;
+    back = (ref_left + excess) >> (rptr->frequency ? 3 : 4);
+    dclk = *(dptr->diskunit->clk_ptr);
+    dclk = (back > dclk) ? 0 : dclk - back;
+
+    if (rptr->statlog_rev_valid) {
+        uint32_t period = wrap_index - rptr->statlog_last_rev;
+        double rpm = period ? 960000000.0 / (double)period : 0.0;
+        snprintf(text, sizeof text, "rev %d.%d side %u ref=%u rpm=%.3f",
+                 ht / 2, (ht & 1) * 5, dptr->side, period, rpm);
+    } else {
+        snprintf(text, sizeof text, "rev %d.%d side %u ref=- rpm=-",
+                 ht / 2, (ht & 1) * 5, dptr->side);
+    }
+    rptr->statlog_last_rev = wrap_index;
+    rptr->statlog_rev_valid = 1;
+    drive_statlog_text_fn(dptr->diskunit->mynumber, 0, text,
+                          drive_event_main_clock_at(dptr->diskunit, dclk), dclk);
+}
+
+/* -drivestatuslog: the head switched between read and write (called after
+   the rotation has been brought up to date and the mode was changed) */
+void rotation_statlog_mode(drive_t *dptr)
+{
+    rotation_t *rptr;
+    char text[160];
+    int writing, ht;
+    int p64;
+
+    if (drive_statlog_text_fn == NULL) {
+        return;
+    }
+    rptr = &rotation[dptr->diskunit->mynumber];
+    writing = dptr->read_write_mode ? 0 : 1;
+    if (writing == rptr->statlog_writing) {
+        return;
+    }
+    rptr->statlog_writing = writing;
+    ht = dptr->current_half_track;
+    p64 = dptr->complicated_image_loaded && dptr->P64_image_loaded && dptr->p64 != NULL;
+
+    if (writing) {
+        rptr->statlog_wpos = rptr->PulseHeadPosition;
+        rptr->statlog_wpulses = rptr->statlog_pulses;
+        rptr->statlog_windex = rptr->cycle_index;
+        if (p64) {
+            snprintf(text, sizeof text, "write on %d.%d side %u pos=%u rpm=%.3f",
+                     ht / 2, (ht & 1) * 5, dptr->side, rptr->PulseHeadPosition,
+                     960000000.0 / (double)rotation_p64_ref_per_rev(dptr));
+        } else {
+            snprintf(text, sizeof text, "write on %d.%d side %u bit=%u",
+                     ht / 2, (ht & 1) * 5, dptr->side, dptr->GCR_head_offset);
+        }
+    } else {
+        if (p64) {
+            snprintf(text, sizeof text, "write off pos=%u len=%u ref=%u pulses=%u",
+                     rptr->PulseHeadPosition,
+                     (rptr->PulseHeadPosition + P64PulseSamplesPerRotation
+                      - rptr->statlog_wpos) % P64PulseSamplesPerRotation,
+                     rptr->cycle_index - rptr->statlog_windex,
+                     rptr->statlog_pulses - rptr->statlog_wpulses);
+        } else {
+            snprintf(text, sizeof text, "write off bit=%u", dptr->GCR_head_offset);
+        }
+    }
+    drive_statlog_text_fn(dptr->diskunit->mynumber, 0, text,
+                          drive_event_main_clock(dptr->diskunit),
+                          *(dptr->diskunit->clk_ptr));
+}
+
 static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
 {
     rotation_t *rptr;
@@ -886,6 +978,9 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
                        are handled below */
                     P64PulseStream->CurrentIndex = P64PulseStream->UsedFirst;
                     DeltaPositionToNextPulse = rotation_p64_get_delta(dptr);
+                    if (drive_statlog_text_fn != NULL) {
+                        rotation_statlog_rev(dptr, rptr, ToDo, ref_cycles - ToDo, ref_per_rev);
+                    }
                 }
 
                 /* Next NRZI transition flux pulse handling: every pulse the
@@ -1006,6 +1101,9 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
                 if (rptr->PulseHeadPosition >= P64PulseSamplesPerRotation) {
                     rptr->PulseHeadPosition -= P64PulseSamplesPerRotation;
                     P64PulseStream->CurrentIndex = P64PulseStream->UsedFirst;
+                    if (drive_statlog_text_fn != NULL) {
+                        rotation_statlog_rev(dptr, rptr, ToDo, ref_cycles - ToDo, ref_per_rev);
+                    }
                 }
 
                 /* The write head erases the pulses it has passed without
@@ -1025,6 +1123,7 @@ static void rotation_1541_p64(drive_t *dptr, CLOCK ref_cycles)
                     P64PulseStreamFreePulse(P64PulseStream, P64PulseStream->CurrentIndex);
                     dptr->P64_dirty = 1;
                 } else if (head_write) {
+                    rptr->statlog_pulses++;     /* -drivestatuslog */
                     /* Add a strong flux pulse */
                     if ((P64PulseStream->CurrentIndex >= 0) &&
                         (P64PulseStream->Pulses[P64PulseStream->CurrentIndex].Position == rptr->PulseHeadPosition)) {

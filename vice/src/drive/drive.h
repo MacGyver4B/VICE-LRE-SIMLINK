@@ -434,6 +434,12 @@ extern void (*drive_statlog_fn)(unsigned int unit, unsigned int drive,
                                 CLOCK main_clk, CLOCK drive_clk);
 extern int (*drive_statlog_time_fn)(uint64_t main_clk, uint64_t *t_ps);
 void drive_statlog(struct diskunit_context_s *unit, const char *what, int value);
+/* free text line of the drive (e.g. rotation: write on/off, revolutions),
+   written as "@<main clk> <unit>:<drive> <text> dclk=<drive_clk> t=..." */
+extern void (*drive_statlog_text_fn)(unsigned int unit, unsigned int drive,
+                                     const char *text,
+                                     CLOCK main_clk, CLOCK drive_clk);
+CLOCK drive_event_main_clock_at(struct diskunit_context_s *unit, CLOCK dclk);
 CLOCK drive_event_main_clock(struct diskunit_context_s *unit);
 
 extern int drive_rom_loaded;

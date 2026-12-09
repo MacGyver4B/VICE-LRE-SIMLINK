@@ -94,8 +94,9 @@ static void update_insert_check(void)
 {
     int st = kff2hle_ui != NULL ? kff2hle_ui->state() : 0;
 
+    /* plugged in, or running while a CRT from its launcher has the port */
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(insert_check),
-                                 (st & KFF2HLE_UI_ACTIVE) ? TRUE : FALSE);
+            (st & (KFF2HLE_UI_ACTIVE | KFF2HLE_UI_PLUGGED)) ? TRUE : FALSE);
 }
 
 /** \brief  Handler for the 'toggled' event of the "inserted" check button */
@@ -109,7 +110,7 @@ static void on_insert_toggled(GtkWidget *widget, gpointer data)
         return;
     }
     st = kff2hle_ui->state();
-    if ((on ? 1 : 0) == ((st & KFF2HLE_UI_ACTIVE) ? 1 : 0)) {
+    if ((on ? 1 : 0) == ((st & (KFF2HLE_UI_ACTIVE | KFF2HLE_UI_PLUGGED)) ? 1 : 0)) {
         return;     /* nothing to do (set by update_insert_check) */
     }
     mainlock_obtain();
@@ -117,8 +118,11 @@ static void on_insert_toggled(GtkWidget *widget, gpointer data)
     mainlock_release();
 
     if (rc < 0) {
-        gtk_label_set_text(GTK_LABEL(status_label),
-                           "Could not insert the module: is an SD card image set?");
+        const char *why = kff2hle_ui->last_error();
+        char *text = g_strdup_printf("Could not insert the module: %s",
+                                     (why != NULL && *why != '\0') ? why : "see the log");
+        gtk_label_set_text(GTK_LABEL(status_label), text);
+        g_free(text);
     } else {
         gtk_label_set_text(GTK_LABEL(status_label), "");
     }

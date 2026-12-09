@@ -75,6 +75,7 @@ static int kff2_sd_write_drive = 0;     /* KFF2SDWrite: writes to a USB drive */
 /* resources */
 static char *kff2_launcher_file = NULL;
 static char *kff2_sd_image = NULL;      /* KFF2SDImage: SD card image (or drive) */
+static char kff2_last_error[200] = "";  /* reason of the last failed insert (UI) */
 
 /* set while a CRT selected in the launcher replaces the KFF2 in the port:
    that detach is no unplugging, the firmware keeps running */
@@ -635,12 +636,16 @@ int kff2hle_bin_attach(const char *filename, uint8_t *rawcart)
         if (util_file_load(kff2_launcher_file, kff2_launcher, KFF2HLE_LAUNCHER_SIZE,
                            UTIL_FILE_LOAD_RAW) < 0) {
             log_error(kff2hle_log, "cannot load launcher '%s'.", kff2_launcher_file);
+            snprintf(kff2_last_error, sizeof kff2_last_error,
+                     "cannot load the launcher ROM");
             return -1;
         }
     } else {
         rom = kff2hle_launcher();
         if (rom == NULL) {
             log_error(kff2hle_log, "no launcher ROM (set -kff2launcher).");
+            snprintf(kff2_last_error, sizeof kff2_last_error,
+                     "no launcher ROM set (VICE without firmware library)");
             return -1;
         }
         memcpy(kff2_launcher, rom, KFF2HLE_LAUNCHER_SIZE);
@@ -655,6 +660,7 @@ int kff2hle_bin_attach(const char *filename, uint8_t *rawcart)
         kff2_sd = kff2_sd_open(filename, kff2_sd_write_drive, err, sizeof err);
         if (kff2_sd == NULL) {
             log_error(kff2hle_log, "SD card '%s': %s.", filename, err);
+            snprintf(kff2_last_error, sizeof kff2_last_error, "SD card: %s", err);
             return -1;
         }
         if (*err != '\0') {
@@ -681,6 +687,10 @@ void kff2hle_config_setup(uint8_t *rawcart)
     memcpy(romh_banks, &rawcart[0x2000], 0x2000);
     if (!fw_started) {
         kff2_mode = KFF2HLE_CRT_ULTIMAX;   /* power-on of the module */
+        /* Plugging in is only done with the C64 switched off: power cycle,
+           whatever "reset on cartridge change" says.  The firmware starts
+           at that reset; without it the C64 would run on in Ultimax mode. */
+        machine_trigger_reset(MACHINE_RESET_MODE_POWER_CYCLE);
     }
     kff2_apply_mode();
 }
@@ -772,9 +782,11 @@ static int kff2_ui_state(void)
    remove it (also a CRT started from its launcher).  Mainlock held. */
 static int kff2_ui_insert(int on)
 {
+    kff2_last_error[0] = '\0';
     if (on) {
         if (kff2_sd_image == NULL || *kff2_sd_image == '\0') {
             log_error(kff2hle_log, "no SD card image set (KFF2SDImage).");
+            snprintf(kff2_last_error, sizeof kff2_last_error, "no SD card image set");
             return -1;
         }
         if (kff2_plugged) {
@@ -799,6 +811,11 @@ static int kff2_ui_insert(int on)
     }
     machine_trigger_reset(MACHINE_RESET_MODE_POWER_CYCLE);
     return 0;
+}
+
+static const char *kff2_ui_last_error(void)
+{
+    return kff2_last_error;
 }
 
 static int kff2_ui_has_launcher(void)
@@ -827,7 +844,8 @@ static const kff2hle_ui_t kff2_ui = {
     kff2_ui_state,
     kff2_ui_insert,
     kff2_ui_has_launcher,
-    kff2_ui_usb_list
+    kff2_ui_usb_list,
+    kff2_ui_last_error
 };
 
 /* ------------------------------------------------------------------------- */

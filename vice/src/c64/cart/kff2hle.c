@@ -114,7 +114,7 @@ static void kff2_apply_mode(void);
 /* time since power-on, does not restart at a C64 reset */
 static uint64_t kff2_now(void)
 {
-    return (uint64_t)maincpu_clk_reset_base + (uint64_t)maincpu_clk;
+    return (uint64_t)maincpu_clk_monotonic();
 }
 
 /* (re)arm the alarm for the firmware deadline (in kff2_now() units) */

@@ -38,6 +38,7 @@
 #include "charset.h"
 #include "console.h"
 #include "lib.h"
+#include "log.h"
 #include "mainlock.h"
 #include "mem.h"
 #include "mon_disassemble.h"
@@ -169,6 +170,28 @@ static void mon_buffer_add(const char *buffer, unsigned int bufferlen)
         bigbufferwrite += bufferlen;
 
         assert(bigbufferwrite <= bigbuffersize);
+    }
+}
+
+/* Called on shutdown: output that is still in the buffer (written while
+   the monitor was closed, e.g. trace checkpoints) would otherwise be lost
+   when VICE exits without opening the monitor again (e.g. -limitcycles).
+   It goes to the log; the UI is not used any more at this point. */
+void mon_buffer_shutdown(void)
+{
+    if (bigbuffer && bigbufferwrite) {
+        bigbuffer[bigbufferwrite] = 0;
+        if (bigbuffermode == 0) {
+            log_message(LOG_DEFAULT, "Monitor: %s", bigbuffer);
+        } else {
+            log_message(LOG_DEFAULT, "Monitor: (%u bytes of PETSCII/screen code output not shown)",
+                        bigbufferwrite);
+        }
+        bigbufferwrite = 0;
+    }
+    if (bigbuffer) {
+        lib_free(bigbuffer);
+        bigbuffer = NULL;
     }
 }
 

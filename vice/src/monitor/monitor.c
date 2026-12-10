@@ -1718,6 +1718,7 @@ void monitor_shutdown(void)
         last_cmd = NULL;
     }
 
+    mon_buffer_shutdown();
     mon_log_file_close();
 
     list = monitor_cpu_type_list;

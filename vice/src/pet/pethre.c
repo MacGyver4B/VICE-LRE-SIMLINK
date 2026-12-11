@@ -95,6 +95,17 @@ static int set_pethre_enabled(int value, void *param)
 {
     int val = value ? 1 : 0;
 
+    /* HRT Super-Res (branch hrt): both boards cannot be used together */
+    if (val) {
+        int hrt = 0;
+
+        if (resources_get_int("PETHRT", &hrt) == 0 && hrt) {
+            ui_error("Cannot enable %s: the HRT Super-Res board is enabled.\n"
+                     "Only one of these boards can be used at a time.", "HRE");
+            return -1;
+        }
+    }
+
     if (!val) {
         if (pethre_enabled) {
             if (pethre_deactivate() < 0) {

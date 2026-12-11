@@ -82,10 +82,12 @@ GtkWidget *settings_pethrt_widget_create(GtkWidget *parent)
     label = gtk_label_new(NULL);
     gtk_label_set_markup(GTK_LABEL(label),
             "<i>1024x512 graphics, registers at $EA80 and $EB80.\n"
+            "80 column machines only (8032, 8096, 8296, SuperPET).\n"
             "Needs I/O size 2048 (Model settings).\n"
-            "The HRT driver expects a 60 Hz machine: use a 60 Hz\n"
-            "editor ROM (e.g. edit-4-80-b-60Hz), otherwise the\n"
-            "graphics roll against the text.</i>");
+            "The HRT driver expects a 60 Hz machine: enabling the board\n"
+            "selects the 60 Hz editor ROM (edit-4-80-b-60Hz) if the\n"
+            "standard 50 Hz one is set; reset the machine afterwards.\n"
+            "Disabling the board restores the 50 Hz editor.</i>");
     gtk_widget_set_halign(label, GTK_ALIGN_START);
     gtk_label_set_xalign(GTK_LABEL(label), 0.0);
     gtk_grid_attach(GTK_GRID(grid), label, 0, 1, 1, 1);

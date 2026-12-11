@@ -78,6 +78,7 @@
 #include "petiec.h"
 #include "petmem.h"
 #include "petreu.h"
+#include "pethrt.h"     /* HRT Super-Res (branch hrt) */
 #include "petdww.h"
 #include "pethre.h"
 #include "pets.h"
@@ -330,6 +331,11 @@ int machine_resources_init(void)
         init_resource_fail("crtc");
         return -1;
     }
+    /* HRT Super-Res (branch hrt) */
+    if (pethrt_resources_init() < 0) {
+        init_resource_fail("pethrt");
+        return -1;
+    }
     if (petdww_resources_init() < 0) {
         init_resource_fail("petdww");
         return -1;
@@ -439,6 +445,7 @@ int machine_resources_init(void)
 
 void machine_resources_shutdown(void)
 {
+    pethrt_resources_shutdown();     /* HRT Super-Res (branch hrt) */
     petdww_resources_shutdown();
     pethre_resources_shutdown();
     pet_resources_shutdown();
@@ -482,6 +489,11 @@ int machine_cmdline_options_init(void)
     }
     if (crtc_cmdline_options_init() < 0) {
         init_cmdline_options_fail("crtc");
+        return -1;
+    }
+    /* HRT Super-Res (branch hrt) */
+    if (pethrt_cmdline_options_init() < 0) {
+        init_cmdline_options_fail("pethrt");
         return -1;
     }
     if (petdww_cmdline_options_init() < 0) {
@@ -751,6 +763,9 @@ int machine_specific_init(void)
     /* Initialize the PET Ram and Expansion Unit. */
     petreu_init();
 
+    /* Initialize the HRT Super-Res graphics board (branch hrt). */
+    pethrt_init();
+
     /* Initialize the PET Double-W Hi-Res graphics card. */
     petdww_init();
 
@@ -773,6 +788,7 @@ int machine_specific_init(void)
 
 void machine_specific_powerup(void)
 {
+    pethrt_powerup();     /* HRT Super-Res (branch hrt) */
     petdww_powerup();
     pethre_powerup();
     userport_powerup();
@@ -795,6 +811,7 @@ void machine_specific_reset(void)
     drive_reset();
     datasette_reset();
     petreu_reset();
+    pethrt_reset();       /* HRT Super-Res (branch hrt) */
     petdww_reset();
     pethre_reset();
     sampler_reset();
@@ -812,6 +829,7 @@ void machine_specific_shutdown(void)
     viacore_shutdown(machine_context.via);
 
     /* close the video chip(s) */
+    pethrt_shutdown();    /* HRT Super-Res (branch hrt) */
     petdww_shutdown();
     pethre_shutdown();
     crtc_shutdown();

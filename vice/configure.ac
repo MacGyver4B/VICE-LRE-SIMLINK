@@ -2609,6 +2609,27 @@ if test x"$enable_ethernet" = "xyes"; then
 fi
 AC_SUBST(TFE_LIBS)
 
+dnl ----- Kung Fu Flash 2 (HLE): firmware library instead of the stand-in -----
+AC_ARG_WITH([kff2hle],
+  [AS_HELP_STRING([--with-kff2hle=FILE],
+     [link the Kung Fu Flash 2 firmware library FILE (libkff2hle.a, built in
+      MacGyver4B/KungFuFlash2 firmware/hle) instead of the stand-in firmware])],
+  [], [with_kff2hle=no])
+KFF2HLE_LIBS=""
+if test x"$with_kff2hle" != "xno" -a x"$with_kff2hle" != "x"; then
+  if test ! -f "$with_kff2hle"; then
+    AC_MSG_ERROR([--with-kff2hle: library $with_kff2hle not found])
+  fi
+  case "$with_kff2hle" in
+    /*|[[A-Za-z]]:*) ;;
+    *) with_kff2hle="`pwd`/$with_kff2hle" ;;
+  esac
+  KFF2HLE_LIBS="$with_kff2hle"
+  AC_MSG_NOTICE([Kung Fu Flash 2: firmware library $with_kff2hle])
+fi
+AC_SUBST(KFF2HLE_LIBS)
+AM_CONDITIONAL(HAVE_KFF2HLE, [test x"$KFF2HLE_LIBS" != "x"])
+
 dnl ----- Sound Drivers -----
 if test x"$is_unix" = "xyes" -a x"$is_unix_macosx" = "xno"; then
   if test x"$with_pulse" != "xno"; then

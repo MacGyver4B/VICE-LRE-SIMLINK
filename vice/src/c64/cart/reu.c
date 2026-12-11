@@ -316,6 +316,9 @@ int reu_cart_enabled(void)
    linear byte address into REU DRAM (bank << 16 | offset).
 
  \return the byte at that address. */
+/* set on every write into the REU DRAM (KFF2 HLE: "REU updated") */
+static int reu_hle_written = 0;
+
 static uint8_t reu_ram_read(unsigned int addr)
 {
     return reu_ram[addr];
@@ -331,6 +334,7 @@ static uint8_t reu_ram_read(unsigned int addr)
 static void reu_ram_write(unsigned int addr, uint8_t value)
 {
     reu_ram[addr] = value;
+    reu_hle_written = 1;
 }
 
 /*! \brief Bank registry entry for the REU DRAM. */
@@ -1150,6 +1154,7 @@ inline static void store_to_reu(unsigned int reu_addr, uint8_t value)
     if (reu_addr < rec_options.not_backedup_addresses) {
         assert(reu_addr < reu_size);
         reu_ram[reu_addr] = value;
+        reu_hle_written = 1;
     } else {
         DEBUG_LOG(DEBUG_LEVEL_NO_DRAM, (reu_log, "--> writing to REU address %05X, but no DRAM!", reu_addr));
     }
@@ -1722,4 +1727,31 @@ fail:
     snapshot_module_close(m);
     reu_enabled = 0;
     return -1;
+}
+
+/* ---------------------------------------------------------------------*/
+/*    KFF2 HLE: direct access to the REU memory                         */
+/* ---------------------------------------------------------------------*/
+
+/* REU memory and its size, NULL if the REU is off */
+uint8_t *reu_hle_mem(unsigned int *size)
+{
+    if (!reu_enabled || reu_ram == NULL) {
+        *size = 0;
+        return NULL;
+    }
+    *size = reu_size;
+    return reu_ram;
+}
+
+/* 1 if the REU memory was written (DMA C64->REU, SWAP, monitor) since the
+   last clear */
+int reu_hle_dirty(int clear)
+{
+    int d = reu_hle_written;
+
+    if (clear) {
+        reu_hle_written = 0;
+    }
+    return d;
 }

@@ -34,7 +34,31 @@
 
 #include "vice_gtk3.h"
 
+#include "resources.h"
+
 #include "settings_pethrt.h"
+
+
+/** \brief  Name of an enabled board that excludes the HRT board, or NULL
+ *
+ * Looked up by resource name only: this widget is linked into every
+ * emulator, and LRE lives in its own branch.
+ */
+static const char *conflicting_board(void)
+{
+    static const char * const res[] = { "PETLRE", "PETDWW", "PETHRE", NULL };
+    static const char * const name[] = {
+        "PET 2001 LRE", "PET DWW hi-res graphics", "PET HRE hi-res graphics"
+    };
+    int i, v;
+
+    for (i = 0; res[i] != NULL; i++) {
+        if (resources_get_int(res[i], &v) == 0 && v) {
+            return name[i];
+        }
+    }
+    return NULL;
+}
 
 
 /** \brief  Create widget to control PET HRT resources
@@ -65,6 +89,22 @@ GtkWidget *settings_pethrt_widget_create(GtkWidget *parent)
     gtk_widget_set_halign(label, GTK_ALIGN_START);
     gtk_label_set_xalign(GTK_LABEL(label), 0.0);
     gtk_grid_attach(GTK_GRID(grid), label, 0, 1, 1, 1);
+
+    /* Boards that exclude the HRT board: say which one, lock the switch */
+    if (conflicting_board() != NULL) {
+        char *text = g_markup_printf_escaped(
+                "<b>Not available: %s is enabled.</b>\n"
+                "Only one of these boards can be used at a time.",
+                conflicting_board());
+
+        label = gtk_label_new(NULL);
+        gtk_label_set_markup(GTK_LABEL(label), text);
+        g_free(text);
+        gtk_widget_set_halign(label, GTK_ALIGN_START);
+        gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+        gtk_grid_attach(GTK_GRID(grid), label, 0, 2, 1, 1);
+        gtk_widget_set_sensitive(check, FALSE);
+    }
 
     gtk_widget_show_all(grid);
     return grid;

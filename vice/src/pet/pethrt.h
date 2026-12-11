@@ -35,4 +35,6 @@ void pethrt_powerup(void);
 void pethrt_reset(void);
 void pethrt_shutdown(void);
 
+const char *pethrt_conflicting_board(void);
+
 #endif

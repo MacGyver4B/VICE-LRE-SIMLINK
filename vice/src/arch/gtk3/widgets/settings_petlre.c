@@ -35,6 +35,7 @@
 #include <gtk/gtk.h>
 
 #include "vice_gtk3.h"
+#include "resources.h"
 
 #include "settings_petlre.h"
 
@@ -100,6 +101,22 @@ GtkWidget *settings_petlre_widget_create(GtkWidget *parent)
     note = gtk_label_new("Card set, graphics mode and ATTREN are reset by a machine reset.");
     gtk_widget_set_halign(note, GTK_ALIGN_START);
     gtk_grid_attach(GTK_GRID(grid), note, 0, 6, 2, 1);
+
+    /* HRT Super-Res board (branch hrt): only one CPU socket card at a time */
+    {
+        int hrt = 0;
+
+        if (resources_get_int("PETHRT", &hrt) == 0 && hrt) {
+            GtkWidget *busy = gtk_label_new(NULL);
+
+            gtk_label_set_markup(GTK_LABEL(busy),
+                    "<b>Not available: the HRT Super-Res board is enabled.</b>\n"
+                    "Only one of these boards can be used at a time.");
+            gtk_widget_set_halign(busy, GTK_ALIGN_START);
+            gtk_grid_attach(GTK_GRID(grid), busy, 0, 7, 2, 1);
+            gtk_widget_set_sensitive(check, FALSE);
+        }
+    }
 
     gtk_widget_show_all(grid);
     return grid;

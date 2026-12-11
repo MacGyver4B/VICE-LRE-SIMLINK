@@ -491,6 +491,17 @@ static int set_petlre_enabled(int value, void *param)
         ui_error("Cannot enable LRE: requires a PET without CRTC (2001/3000).");
         return -1;
     }
+    /* HRT Super-Res board (branch hrt) also sits in the 6502 socket; looked
+       up by resource name so that LRE builds without it. */
+    if (val) {
+        int hrt = 0;
+
+        if (resources_get_int("PETHRT", &hrt) == 0 && hrt) {
+            ui_error("Cannot enable LRE: the HRT Super-Res board is enabled.\n"
+                     "Only one of these boards can be used at a time.");
+            return -1;
+        }
+    }
     petlre_enabled = val;
     card_set = 0;
     lre_gmode = lre_attren = 0;

@@ -135,9 +135,17 @@ static void store_hrt_ea(uint16_t addr, uint8_t value)
     }
 }
 
+/* Length of one board line in board pixels: (R0 + 1) clocks of 16 pixels
+   (800 with the driver's table). The board runs freely next to the PET
+   picture, so its picture wraps around after one line. */
+static int hrt_line_pixels(void)
+{
+    return (hrt_crtc[0] + 1) * 16;
+}
+
 static void hrt_shift(void)
 {
-    hrt_xoff = (hrt_xoff + 1) & 0x3ff;
+    hrt_xoff = (hrt_xoff + 1) % hrt_line_pixels();
 }
 
 static uint8_t read_hrt_eb(uint16_t addr)
@@ -433,6 +441,20 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
     }
     hrt_last_y = y;
 
+    /* The board picture wraps around: vertically after one PET frame,
+       horizontally after one board line. Keep both offsets in range. */
+    {
+        int pet = frame_lines(crtc.regs);
+
+        if (pet > 0) {
+            hrt_yoff %= pet;
+            if (hrt_yoff < 0) {
+                hrt_yoff += pet;
+            }
+        }
+        hrt_xoff %= hrt_line_pixels();
+    }
+
     if (!(hrt_ctrl & 1)) {
         memset(line, 0, (size_t)width);
     }
@@ -442,6 +464,9 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
 
     hrt_lines = hrt_crtc[9] + 1;
     ly = y - hrt_yoff;
+    if (ly < 0) {
+        ly += frame_lines(crtc.regs);     /* came in again from the top */
+    }
     if (ly < 0 || ly >= hrt_crtc[6] * hrt_lines) {
         return;
     }
@@ -456,6 +481,8 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
            column machines (8 pixels per clock) two board pixels share one
            canvas pixel. */
         int shift = (crtc.hw_cols == 1) ? 1 : 0;
+        int linepix = hrt_line_pixels();
+        int period = (crtc.rl_len + 1) * crtc.hw_cols * 8;   /* PET line, canvas pixels */
         int px = hrt_xoff;
         int col, half, bit;
 
@@ -465,8 +492,12 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
                 uint8_t d = hrt_ram[base | xb];
 
                 for (bit = 0; bit < 8; bit++, px++) {
-                    int x = text_x + (px >> shift);
+                    /* past the end of the line: in again from the left */
+                    int x = text_x + ((px % linepix) >> shift);
 
+                    if (x >= width) {
+                        x -= period;
+                    }
                     if (x >= 0 && x < width && (d & (0x80 >> bit))) {
                         line[x] = 1;
                     }

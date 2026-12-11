@@ -44,6 +44,7 @@
 #include "vdrive-dir.h"
 #include "vdrive-iec.h"
 #include "vdrive-rel.h"
+#include "diskconstants.h"
 #include "vdrive.h"
 
 #define DIRTY_SECTOR   1
@@ -75,6 +76,8 @@ static unsigned int vdrive_rel_has_super(vdrive_t *vdrive)
         case VDRIVE_IMAGE_FORMAT_1581:
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
+        case VDRIVE_IMAGE_FORMAT_HD:
         case VDRIVE_IMAGE_FORMAT_NP:
             /* has super side sector */
             super = 1;
@@ -125,6 +128,18 @@ static unsigned int vdrive_rel_blocks_max(vdrive_t *vdrive)
                 - (vdrive->bam_size>>8) - 1 - 1;
             maximum = (maximum * 720) / 726;
             break;
+        case VDRIVE_IMAGE_FORMAT_8280:
+            /* the 8280 DOS has no fixed limit; 52 FILE TOO LARGE only comes
+               when the super side sector overflows ($EC1D), which needs more
+               than the disk holds, so the disk runs full (72) first */
+            maximum = NUM_TRACKS_8280 * NUM_SIDES_8280 * NUM_SECTORS_8280;
+            break;
+        case VDRIVE_IMAGE_FORMAT_HD:
+            /* HD-DOS: 91 side sector groups at most (HIGRP); the 16 bit
+               block count is the practical limit, the disk runs full (72)
+               long before that */
+            maximum = 65535;
+            break;
         case VDRIVE_IMAGE_FORMAT_NP:
             /* CMD HD 1.92: 65216 free blocks: 64676 "logically allocatable"
                89 side sector groups + 5 side sectors + super side sector */
@@ -143,12 +158,232 @@ static unsigned int vdrive_rel_blocks_max(vdrive_t *vdrive)
     return maximum;
 }
 
+
+/* ------------------------------------------------------------------------- */
+/*
+ * HD-DOS (D61/D62/D70).  The REL code works with blocks in the CBM DOS
+ * layout: links track, sector with track 0 = end, pointer pairs track,
+ * sector with track 0 = empty.  HD-DOS stores on disk (DOS_8060_REC: OPNWCH,
+ * NEWSS, ADDREL; buffers are cleared to $FF):
+ *   data blocks and side sectors, bytes 0/1: sector, track; end: sector $FF
+ *   side sectors, bytes 4-255 (side sector table, data pointers): track,
+ *     sector; empty: $FF $FF
+ *   super side sector, bytes 0/1 (first side sector) and the groups from
+ *     byte 3: sector, track; empty: sector $FF
+ * Track 0 holds data on HD-DOS, so inside this module tracks are kept +1
+ * and blocks are converted when they are read or written.  On a D70 the
+ * last cylinder (255) has no internal value; REL blocks avoid it.
+ */
+
+static int rel_hd(const vdrive_t *vdrive)
+{
+    return vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD;
+}
+
+static void rel_link_in(uint8_t *b)
+{
+    uint8_t s = b[0];
+
+    if (s == 0xff) {
+        b[0] = 0;               /* end; b[1] = last byte used */
+    } else {
+        b[0] = (uint8_t)(b[1] + 1);
+        b[1] = s;
+    }
+}
+
+static void rel_link_out(uint8_t *b)
+{
+    uint8_t t = b[0];
+
+    if (t == 0) {
+        b[0] = 0xff;
+    } else {
+        b[0] = b[1];
+        b[1] = (uint8_t)(t - 1);
+    }
+}
+
+static void rel_block_in(uint8_t *b, int kind)
+{
+    int i;
+
+    if (kind == REL_SSS) {
+        for (i = 0; i < 255; i += (i == 0) ? 3 : 2) {
+            /* pairs at 0 and from 3: sector, track */
+            uint8_t s = b[i];
+
+            if (s == 0xff) {
+                b[i] = 0;
+                b[i + 1] = 0;
+            } else {
+                b[i] = (uint8_t)(b[i + 1] + 1);
+                b[i + 1] = s;
+            }
+        }
+        return;
+    }
+    rel_link_in(b);
+    if (kind == REL_SS) {
+        for (i = 4; i < 256; i += 2) {
+            if (b[i] == 0xff && b[i + 1] == 0xff) {
+                b[i] = 0;
+                b[i + 1] = 0;
+            } else {
+                b[i] = (uint8_t)(b[i] + 1);
+            }
+        }
+    }
+}
+
+static void rel_block_out(uint8_t *b, int kind)
+{
+    int i;
+
+    if (kind == REL_SSS) {
+        for (i = 0; i < 255; i += (i == 0) ? 3 : 2) {
+            uint8_t t = b[i];
+
+            if (t == 0) {
+                b[i] = 0xff;
+                b[i + 1] = 0xff;
+            } else {
+                b[i] = b[i + 1];
+                b[i + 1] = (uint8_t)(t - 1);
+            }
+        }
+        b[255] = 0xff;          /* the DOS clears the whole buffer */
+        return;
+    }
+    rel_link_out(b);
+    if (kind == REL_SS) {
+        for (i = 4; i < 256; i += 2) {
+            if (b[i] == 0) {
+                b[i] = 0xff;
+                b[i + 1] = 0xff;
+            } else {
+                b[i] = (uint8_t)(b[i] - 1);
+            }
+        }
+    }
+}
+
+static unsigned int rel_tin(const vdrive_t *vdrive, unsigned int t)
+{
+    return rel_hd(vdrive) ? t + 1 : t;
+}
+
+static unsigned int rel_tout(const vdrive_t *vdrive, unsigned int t)
+{
+    return rel_hd(vdrive) ? t - 1 : t;
+}
+
+static int rel_read(vdrive_t *vdrive, uint8_t *buf, unsigned int t,
+                    unsigned int s, int kind)
+{
+    int r;
+
+    if (!rel_hd(vdrive)) {
+        return vdrive_read_sector(vdrive, buf, t, s);
+    }
+    if (t == 0) {
+        return CBMDOS_IPE_ILLEGAL_TRACK_OR_SECTOR;
+    }
+    r = vdrive_read_sector(vdrive, buf, t - 1, s);
+    if (r == 0) {
+        rel_block_in(buf, kind);
+    }
+    return r;
+}
+
+static int rel_write(vdrive_t *vdrive, const uint8_t *buf, unsigned int t,
+                     unsigned int s, int kind)
+{
+    uint8_t tmp[256];
+
+    if (!rel_hd(vdrive)) {
+        return vdrive_write_sector(vdrive, buf, t, s);
+    }
+    if (t == 0) {
+        return -1;
+    }
+    memcpy(tmp, buf, 256);
+    rel_block_out(tmp, kind);
+    return vdrive_write_sector(vdrive, tmp, t - 1, s);
+}
+
+/* allocation with internal track numbers; first = first block of the file */
+static int rel_alloc(vdrive_t *vdrive, unsigned int *t, unsigned int *s, int first)
+{
+    unsigned int t2, s2, x, held[256], nheld = 0;
+    int r;
+
+    if (!rel_hd(vdrive)) {
+        return first ? vdrive_bam_alloc_first_free_sector(vdrive, t, s)
+                     : vdrive_bam_alloc_next_free_sector(vdrive, t, s);
+    }
+    /* keep the last cylinder of a D70 out of reach */
+    if (vdrive->num_tracks == 255) {
+        for (x = 0; x < 256; x++) {
+            if (vdrive_bam_allocate_sector(vdrive, 255, x)) {
+                held[nheld++] = x;
+            }
+        }
+    }
+    t2 = first ? 0 : *t - 1;
+    s2 = first ? 0 : *s;
+    r = first ? vdrive_bam_alloc_first_free_sector(vdrive, &t2, &s2)
+              : vdrive_bam_alloc_next_free_sector(vdrive, &t2, &s2);
+    for (x = 0; x < nheld; x++) {
+        vdrive_bam_free_sector(vdrive, 255, held[x]);
+    }
+    if (r == 0) {
+        *t = t2 + 1;
+        *s = s2;
+    }
+    return r;
+}
+
+/* the same conversion for the COPY command */
+int vdrive_rel_block_read(vdrive_t *vdrive, uint8_t *buf, unsigned int t,
+                          unsigned int s, int kind)
+{
+    return rel_read(vdrive, buf, t, s, kind);
+}
+
+int vdrive_rel_block_write(vdrive_t *vdrive, const uint8_t *buf, unsigned int t,
+                           unsigned int s, int kind)
+{
+    return rel_write(vdrive, buf, t, s, kind);
+}
+
+int vdrive_rel_block_alloc(vdrive_t *vdrive, unsigned int *t, unsigned int *s,
+                           int first)
+{
+    return rel_alloc(vdrive, t, s, first);
+}
+
+void vdrive_rel_block_free(vdrive_t *vdrive, unsigned int t, unsigned int s)
+{
+    vdrive_bam_free_sector(vdrive, rel_tout(vdrive, t), s);
+}
+
+unsigned int vdrive_rel_track_in(const vdrive_t *vdrive, unsigned int t)
+{
+    return rel_tin(vdrive, t);
+}
+
+unsigned int vdrive_rel_track_out(const vdrive_t *vdrive, unsigned int t)
+{
+    return rel_tout(vdrive, t);
+}
+
 static void vdrive_rel_commit(vdrive_t *vdrive, bufferinfo_t *p)
 {
     /* Check for writes here to commit the buffers. */
     if (p->needsupdate & DIRTY_SECTOR) {
         /* Write the sector */
-        vdrive_write_sector(vdrive, p->buffer, p->track, p->sector);
+        rel_write(vdrive, p->buffer, p->track, p->sector, REL_DATA);
         /* Clear flag for next sector */
         p->needsupdate &= ~(DIRTY_SECTOR);
     }
@@ -229,7 +464,7 @@ static int vdrive_rel_add_sector(vdrive_t *vdrive, unsigned int secondary, unsig
         *sector = p->side_sector[o + 1];
 
         /* Find a new sector */
-        retval = vdrive_bam_alloc_next_free_sector(vdrive, track, sector);
+        retval = rel_alloc(vdrive, track, sector, 0);
     } else {
         /* New REL file, get ready to create... */
         i = 0;
@@ -239,7 +474,7 @@ static int vdrive_rel_add_sector(vdrive_t *vdrive, unsigned int secondary, unsig
         *sector = 0;
 
         /* Find the first new sector */
-        retval = vdrive_bam_alloc_first_free_sector(vdrive, track, sector);
+        retval = rel_alloc(vdrive, track, sector, 1);
     }
 
     /* Leave if no space left */
@@ -252,7 +487,7 @@ static int vdrive_rel_add_sector(vdrive_t *vdrive, unsigned int secondary, unsig
         /* Allocate a new sector for the new side sector. */
         t_new = *track;
         s_new = *sector;
-        retval = vdrive_bam_alloc_next_free_sector(vdrive, &t_new, &s_new);
+        retval = rel_alloc(vdrive, &t_new, &s_new, 0);
         /* If no space, leave with no changes */
         if (retval < 0) {
             vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0);
@@ -272,7 +507,7 @@ static int vdrive_rel_add_sector(vdrive_t *vdrive, unsigned int secondary, unsig
     /* If this is a unallocated file... */
     if (j == 0) {
         /* Update slot information if this is our first side sector. */
-        p->slot[SLOT_FIRST_TRACK] = *track;
+        p->slot[SLOT_FIRST_TRACK] = rel_tout(vdrive, *track);
         p->slot[SLOT_FIRST_SECTOR] = *sector;
 
         /* Update the super side sector */
@@ -285,10 +520,17 @@ static int vdrive_rel_add_sector(vdrive_t *vdrive, unsigned int secondary, unsig
 
         t_super = t_new;
         s_super = s_new;
+        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280 || rel_hd(vdrive)) {
+            /* DOS 3.0 (8280, $E5B2) and HD-DOS reload the header of the
+               first data block before allocating the super side sector,
+               so it follows the data block, not the side sector */
+            t_super = *track;
+            s_super = *sector;
+        }
 
         /* Does this image require a real super side sector? */
         if (vdrive_rel_has_super(vdrive)) {
-            retval = vdrive_bam_alloc_next_free_sector(vdrive, &t_super, &s_super);
+            retval = rel_alloc(vdrive, &t_super, &s_super, 0);
             /* If no space, leave with no changes */
             if (retval < 0) {
                 vdrive_command_set_error(vdrive, CBMDOS_IPE_DISK_FULL, 0, 0);
@@ -302,7 +544,7 @@ static int vdrive_rel_add_sector(vdrive_t *vdrive, unsigned int secondary, unsig
             p->super_side_sector_sector = 0;
         }
 
-        p->slot[SLOT_SIDE_TRACK] = t_super;
+        p->slot[SLOT_SIDE_TRACK] = rel_tout(vdrive, t_super);
         p->slot[SLOT_SIDE_SECTOR] = s_super;
 
         /* set up first data block */
@@ -400,7 +642,7 @@ static int vdrive_rel_add_sector(vdrive_t *vdrive, unsigned int secondary, unsig
 
     /* update the "next" buffer to disk, we don't have a dirty flag for
         it. */
-    vdrive_write_sector(vdrive, p->buffer_next, p->track_next, p->sector_next);
+    rel_write(vdrive, p->buffer_next, p->track_next, p->sector_next, REL_DATA);
 
     /* If this is the first side sector being made */
     if (j == 0) {
@@ -556,7 +798,7 @@ static void vdrive_rel_flush_sidesectors(vdrive_t *vdrive, bufferinfo_t *p)
     /* Write super side sector if it is dirty and if it is not imaginary */
     if (p->super_side_sector_needsupdate && p->super_side_sector_track) {
         /* Write the super side sector */
-        vdrive_write_sector(vdrive, p->super_side_sector, p->super_side_sector_track, p->super_side_sector_sector);
+        rel_write(vdrive, p->super_side_sector, p->super_side_sector_track, p->super_side_sector_sector, REL_SSS);
         /* Clear flag for super side sector */
         p->super_side_sector_needsupdate = 0;
     }
@@ -569,7 +811,7 @@ static void vdrive_rel_flush_sidesectors(vdrive_t *vdrive, bufferinfo_t *p)
         for (i = 0; i < SIDE_SECTORS_MAX; i++) {
             if (p->side_sector_needsupdate[o] && p->side_sector_track[o]) {
                 /* Write the super side sector */
-                vdrive_write_sector(vdrive, &(p->side_sector[o * 256]), p->side_sector_track[o], p->side_sector_sector[o]);
+                rel_write(vdrive, &(p->side_sector[o * 256]), p->side_sector_track[o], p->side_sector_sector[o], REL_SS);
 
                 /* Clear flag for super side sector */
                 p->side_sector_needsupdate[o] = 0;
@@ -655,13 +897,13 @@ static int vdrive_rel_open_existing(vdrive_t *vdrive, unsigned int secondary)
 
     /* read super side sector, if it exists */
 
-    track = p->slot[SLOT_SIDE_TRACK];
+    track = rel_tin(vdrive, p->slot[SLOT_SIDE_TRACK]);
     sector = p->slot[SLOT_SIDE_SECTOR];
 
     /* Allocate memory for super side sector */
     p->super_side_sector = lib_malloc(256);
 
-    err = vdrive_read_sector(vdrive, p->super_side_sector, track, sector);
+    err = rel_read(vdrive, p->super_side_sector, track, sector, REL_SSS);
     if (err != 0) {
         log_error(vdrive_rel_log, "Cannot read side sector.");
         goto fail;
@@ -718,7 +960,7 @@ static int vdrive_rel_open_existing(vdrive_t *vdrive, unsigned int secondary)
 
             o *= 256;
 
-            err = vdrive_read_sector(vdrive, &(p->side_sector[o]), track, sector);
+            err = rel_read(vdrive, &(p->side_sector[o]), track, sector, REL_SS);
             if (err != 0) {
                 log_error(vdrive_rel_log, "Cannot read side sector.");
                 goto fail;
@@ -1057,7 +1299,7 @@ static unsigned int vdrive_rel_record_max(vdrive_t *vdrive, unsigned int seconda
     sector = p->side_sector[o + 1];
 
     /* read it in */
-    if (vdrive_read_sector(vdrive, p->buffer, track, sector) != 0) {
+    if (rel_read(vdrive, p->buffer, track, sector, REL_DATA) != 0) {
         log_error(vdrive_rel_log, "Cannot read relative file data sector.");
         vdrive_command_set_error(vdrive, CBMDOS_IPE_ILLEGAL_TRACK_OR_SECTOR, track, sector);
         return 0;
@@ -1158,7 +1400,7 @@ static int vdrive_rel_position_internal(vdrive_t *vdrive, unsigned int secondary
         vdrive_rel_commit(vdrive, p);
 
         /* load in the sector to memory */
-        if (vdrive_read_sector(vdrive, p->buffer, track, sector) != 0) {
+        if (rel_read(vdrive, p->buffer, track, sector, REL_DATA) != 0) {
             log_error(vdrive_rel_log, "Cannot read track %u sector %u.",
                     track, sector);
 #if 0
@@ -1220,7 +1462,7 @@ static int vdrive_rel_position_internal(vdrive_t *vdrive, unsigned int secondary
         if (p->buffer[0] != 0) {
             /* Read in the sector if it has not been buffered */
             if (p->buffer[0] != p->track_next || p->buffer[1] != p->sector_next) {
-                status = vdrive_read_sector(vdrive, p->buffer_next, p->buffer[0], p->buffer[1]);
+                status = rel_read(vdrive, p->buffer_next, p->buffer[0], p->buffer[1], REL_DATA);
             } else {
                 status = 0;
             }
@@ -1259,7 +1501,11 @@ int vdrive_rel_read(vdrive_t *vdrive, uint8_t *data, unsigned int secondary)
     /* Check if we are past the end of the REL file. */
     if (p->record >= p->record_max) {
         *data = 0x0d;
-        vdrive_command_set_error(vdrive, CBMDOS_IPE_NO_RECORD, 0, 0);
+        /* HD-DOS reports 50 only on the P command, not on the read
+           (checked with the 8062 DOS 901488) */
+        if (!rel_hd(vdrive)) {
+            vdrive_command_set_error(vdrive, CBMDOS_IPE_NO_RECORD, 0, 0);
+        }
         goto out;
     }
 
@@ -1292,7 +1538,7 @@ int vdrive_rel_read(vdrive_t *vdrive, uint8_t *data, unsigned int secondary)
             } else if (p->track != track || p->sector != sector) {
                 /* load in the sector to memory */
                 vdrive_iec_switch(vdrive, p);
-                status = vdrive_read_sector(vdrive, p->buffer, track, sector);
+                status = rel_read(vdrive, p->buffer, track, sector, REL_DATA);
             }
 
             if (status == 0) {
@@ -1369,7 +1615,7 @@ int vdrive_rel_read(vdrive_t *vdrive, uint8_t *data, unsigned int secondary)
                 /* Read in the sector if it has not been buffered */
                 if (p->buffer[0] != p->track_next || p->buffer[1] != p->sector_next) {
                     vdrive_iec_switch(vdrive, p);
-                    status = vdrive_read_sector(vdrive, p->buffer_next, p->buffer[0], p->buffer[1]);
+                    status = rel_read(vdrive, p->buffer_next, p->buffer[0], p->buffer[1], REL_DATA);
                 } else {
                     status = 0;
                 }
@@ -1432,6 +1678,12 @@ int vdrive_rel_write(vdrive_t *vdrive, uint8_t data, unsigned int secondary)
             /* Couldn't grow it, error generated in function. */
             goto out;
         }
+        /* HD-DOS and the 8280 DOS clear the 50 of the P command once the
+           file has grown (checked with the real DOS ROMs) */
+        if ((rel_hd(vdrive) || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280)
+            && vdrive->last_code == CBMDOS_IPE_NO_RECORD) {
+            vdrive_command_set_error(vdrive, CBMDOS_IPE_OK, 0, 0);
+        }
     }
 
     /*
@@ -1463,7 +1715,7 @@ int vdrive_rel_write(vdrive_t *vdrive, uint8_t data, unsigned int secondary)
                 status = 0;
             } else if (p->track != track || p->sector != sector) {
                 /* load in the sector to memory */
-                status = vdrive_read_sector(vdrive, p->buffer, track, sector);
+                status = rel_read(vdrive, p->buffer, track, sector, REL_DATA);
             }
 
             if (status == 0) {
@@ -1602,7 +1854,7 @@ void vdrive_rel_listen(vdrive_t *vdrive, unsigned int secondary)
             if (p->buffer[0] != 0) {
                 /* Read in the sector if it has not been buffered */
                 if (p->buffer[0] != p->track_next || p->buffer[1] != p->sector_next) {
-                    status = vdrive_read_sector(vdrive, p->buffer_next, p->buffer[0], p->buffer[1]);
+                    status = rel_read(vdrive, p->buffer_next, p->buffer[0], p->buffer[1], REL_DATA);
                 } else {
                     status = 0;
                 }
@@ -1644,8 +1896,27 @@ void vdrive_rel_scratch(vdrive_t *vdrive, unsigned int t, unsigned int s)
         /* make sure offset if 0xfe */
         if (tmp[2]!=0xfe) return;
         /* loop through and delete all the side-sector groups */
+        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+            /* HD-DOS: groups are stored as sector, track (91 at most);
+               unused entries are $FF or 0/0 */
+            for (i = 0; i < 91; i++) {
+                if (tmp[3 + i * 2] == 0xff
+                    || (tmp[3 + i * 2] == 0 && tmp[4 + i * 2] == 0)) {
+                    break;
+                }
+                vdrive_dir_free_chain(vdrive, tmp[4 + i * 2], tmp[3 + i * 2]);
+            }
+            /* the super side sector itself */
+            vdrive_bam_free_sector(vdrive, t, s);
+            return;
+        }
         for(i=0;i<126;i++) {
             vdrive_dir_free_chain(vdrive, tmp[3+i*2], tmp[3+1+i*2]);
+        }
+        if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
+            /* the 8280 DOS frees the super side sector too (checked with
+               the real DOS 3.0) */
+            vdrive_bam_free_sector(vdrive, t, s);
         }
     } else {
         /* just remove this chain */

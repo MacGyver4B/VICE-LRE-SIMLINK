@@ -157,6 +157,9 @@ static char *get_drive_type_string(int drive)
         case DRIVE_TYPE_9000:    return MENU_SUBMENU_STRING " D9090/60";
         case DRIVE_TYPE_8050:    return MENU_SUBMENU_STRING " 8050";
         case DRIVE_TYPE_8250:    return MENU_SUBMENU_STRING " 8250";
+        case DRIVE_TYPE_8280:    return MENU_SUBMENU_STRING " 8280";
+        case DRIVE_TYPE_8062:    return MENU_SUBMENU_STRING " 8061/8062";
+        case DRIVE_TYPE_8070:    return MENU_SUBMENU_STRING " 8070";
         default:                 return MENU_SUBMENU_STRING " ????";
     }
 }
@@ -807,10 +810,35 @@ static const ui_menu_entry_t create_disk_image_type_menu[] = {
         .callback = set_disk_type_callback,
         .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D82
     },
+    {   .string   = "D83",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = set_disk_type_callback,
+        .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D8280
+    },
+    {   .string   = "D61",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = set_disk_type_callback,
+        .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D61
+    },
+    {   .string   = "D62",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = set_disk_type_callback,
+        .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D62
+    },
+    {   .string   = "D70",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = set_disk_type_callback,
+        .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D70
+    },
     {   .string   = "D90",
         .type     = MENU_ENTRY_RESOURCE_RADIO,
         .callback = set_disk_type_callback,
         .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D90
+    },
+    {   .string   = "D60",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = set_disk_type_callback,
+        .data     = (ui_callback_data_t)DISK_IMAGE_TYPE_D60
     },
     {   .string   = "D1M",
         .type     = MENU_ENTRY_RESOURCE_RADIO,
@@ -902,6 +930,9 @@ static const ui_menu_entry_t create_disk_image_menu[] = {
         DRIVE_TYPE_ITEM("8050", DRIVE_TYPE_8050 + (x << 16))                    \
         DRIVE_TYPE_ITEM("8250", DRIVE_TYPE_8250 + (x << 16))                    \
         DRIVE_TYPE_ITEM("D9090/60", DRIVE_TYPE_9000 + (x << 16))                \
+        DRIVE_TYPE_ITEM("8280", DRIVE_TYPE_8280 + (x << 16))                    \
+        DRIVE_TYPE_ITEM("8061/8062", DRIVE_TYPE_8062 + (x << 16))               \
+        DRIVE_TYPE_ITEM("8070", DRIVE_TYPE_8070 + (x << 16))                    \
         SDL_MENU_LIST_END                                                       \
     };
 

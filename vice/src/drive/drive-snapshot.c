@@ -513,6 +513,9 @@ int drive_snapshot_read_module(snapshot_t *s)
                 case DRIVE_TYPE_8050:
                 case DRIVE_TYPE_8250:
                 case DRIVE_TYPE_9000:
+                case DRIVE_TYPE_8280:
+                case DRIVE_TYPE_8062:
+                case DRIVE_TYPE_8070:
                     unit->enable = 1;
                     machine_drive_rom_setup_image(unr);
                     drivemem_init(unit);

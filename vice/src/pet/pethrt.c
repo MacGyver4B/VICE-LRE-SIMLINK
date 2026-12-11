@@ -242,6 +242,33 @@ static io_source_list_t *pethrt_eb_list_item = NULL;
 
 /* ------------------------------------------------------------------------- */
 
+/* Boards that cannot be used together with the HRT board. They are looked
+   up by resource name at run time, so no build dependency exists (LRE lives
+   in its own branch). LRE and HRT both sit in the 6502 socket; DWW uses
+   $EB00-$EBFF and, like HRE, the single CRTC hires callback. */
+static const struct {
+    const char *resource;
+    const char *name;
+} hrt_conflicts[] = {
+    { "PETLRE", "PET 2001 LRE" },
+    { "PETDWW", "PET DWW hi-res graphics" },
+    { "PETHRE", "PET HRE hi-res graphics" },
+    { NULL, NULL }
+};
+
+/** \brief  Name of an enabled board that excludes the HRT board, or NULL */
+const char *pethrt_conflicting_board(void)
+{
+    int i, v;
+
+    for (i = 0; hrt_conflicts[i].resource != NULL; i++) {
+        if (resources_get_int(hrt_conflicts[i].resource, &v) == 0 && v) {
+            return hrt_conflicts[i].name;
+        }
+    }
+    return NULL;
+}
+
 static int set_pethrt_enabled(int value, void *param)
 {
     int val = value ? 1 : 0;
@@ -251,6 +278,14 @@ static int set_pethrt_enabled(int value, void *param)
     }
 
     if (val) {
+        const char *other = pethrt_conflicting_board();
+
+        if (other != NULL) {
+            ui_error("Cannot enable HRT Super-Res: %s is enabled.\n"
+                     "Only one of these boards can be used at a time.", other);
+            log_message(pethrt_log, "Cannot enable HRT: %s is enabled.", other);
+            return -1;
+        }
         if (pethrt_activate() < 0) {
             return -1;
         }
@@ -339,9 +374,6 @@ static int pethrt_activate(void)
                     petres.model.IOSize);
         return -1;
     }
-    if (petres.model.video != 80) {
-        log_message(pethrt_log, "Warning: the HRT driver software is for 80 column (12\") machines.");
-    }
 
     if (hrt_ram == NULL) {
         hrt_ram = lib_malloc(HRT_RAM_SIZE);
@@ -419,7 +451,12 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
         int ra = ly % hrt_lines;
         unsigned int yy = (((hrt_crtc[12] + row) & 0x3f) << 3) | (ra & 7);
         unsigned int base = ((yy & 0xff) << 8) | ((yy & 0x100) >> 1);
-        int x = text_x + hrt_xoff;
+        /* The board shifts 16 pixels per 1 MHz character clock. On 80
+           column machines that is one canvas pixel per board pixel, on 40
+           column machines (8 pixels per clock) two board pixels share one
+           canvas pixel. */
+        int shift = (crtc.hw_cols == 1) ? 1 : 0;
+        int px = hrt_xoff;
         int col, half, bit;
 
         for (col = 0; col < hrt_crtc[1]; col++) {
@@ -427,7 +464,9 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
                 unsigned int xb = ((((unsigned int)hrt_crtc[13] + col) & 0x3f) << 1) | half;
                 uint8_t d = hrt_ram[base | xb];
 
-                for (bit = 0; bit < 8; bit++, x++) {
+                for (bit = 0; bit < 8; bit++, px++) {
+                    int x = text_x + (px >> shift);
+
                     if (x >= 0 && x < width && (d & (0x80 >> bit))) {
                         line[x] = 1;
                     }

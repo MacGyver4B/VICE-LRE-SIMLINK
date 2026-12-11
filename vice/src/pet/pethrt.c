@@ -41,6 +41,9 @@
  *  $EB82  "sync" - here: realign the board picture with the PET picture
  *  $EB83  "shift" - every access moves the picture one pixel to the right
  *
+ * Only 80 column machines (12" monitor, 60 Hz editor): the driver and the
+ * demo disk are for them; nothing is known about the 40 column version.
+ *
  * Mid-level emulation: the picture is drawn into the PET raster line through
  * the CRTC hires callback. From the board's 6545 only the window registers
  * are used (R1 width/16, R6 height/8, R12 start row, R13 start column, R9)
@@ -82,6 +85,13 @@ static uint8_t hrt_xhi;         /* $EA81 */
 static uint8_t hrt_ctrl = 1;    /* $EA83, text on after power-up */
 static uint8_t hrt_crtc_idx;    /* $EB80 */
 static uint8_t hrt_crtc[32];    /* 6545 registers */
+
+/* The HRT driver is for 60 Hz machines. VICE's 80 column models start with
+   the 50 Hz editor; enabling the board selects the 60 Hz one instead and
+   disabling restores the previous one (only if nobody changed it since). */
+#define HRT_EDITOR_50HZ "edit-4-80-b-50Hz.901474-04.bin"
+#define HRT_EDITOR_60HZ "edit-4-80-b-60Hz.901474-03.bin"
+static int hrt_editor_switched = 0;
 
 static int hrt_xoff;            /* pixels, from $EB83 */
 static int hrt_yoff;            /* raster lines, from the frame drift */
@@ -297,6 +307,18 @@ static int set_pethrt_enabled(int value, void *param)
         if (pethrt_activate() < 0) {
             return -1;
         }
+        {
+            const char *ed = NULL;
+
+            if (resources_get_string("EditorName", &ed) == 0 && ed != NULL
+                && strcmp(ed, HRT_EDITOR_50HZ) == 0) {
+                if (resources_set_string("EditorName", HRT_EDITOR_60HZ) == 0) {
+                    hrt_editor_switched = 1;
+                    log_message(pethrt_log, "Editor ROM set to %s (60 Hz, as the HRT driver"
+                                " expects); takes effect at the next reset.", HRT_EDITOR_60HZ);
+                }
+            }
+        }
         pethrt_ea_list_item = io_source_register(&pethrt_ea_device);
         pethrt_eb_list_item = io_source_register(&pethrt_eb_device);
         pethrt_enabled = 1;
@@ -309,6 +331,16 @@ static int set_pethrt_enabled(int value, void *param)
         pethrt_eb_list_item = NULL;
         pethrt_deactivate();
         pethrt_enabled = 0;
+        if (hrt_editor_switched) {
+            const char *ed = NULL;
+
+            if (resources_get_string("EditorName", &ed) == 0 && ed != NULL
+                && strcmp(ed, HRT_EDITOR_60HZ) == 0) {
+                resources_set_string("EditorName", HRT_EDITOR_50HZ);
+                log_message(pethrt_log, "Editor ROM set back to %s.", HRT_EDITOR_50HZ);
+            }
+            hrt_editor_switched = 0;
+        }
     }
     return 0;
 }
@@ -374,6 +406,13 @@ void pethrt_reset(void)
     }
 }
 
+/* Screen width in columns: the VideoSize setting, or the editor ROM's if
+   that is "auto" (0 while no ROM is loaded yet). */
+static int hrt_columns(void)
+{
+    return petres.model.video ? petres.model.video : petres.rom_video;
+}
+
 static int pethrt_activate(void)
 {
     if (petres.model.IOSize < 2048) {
@@ -383,6 +422,14 @@ static int pethrt_activate(void)
         return -1;
     }
 
+    /* Only the 80 column version is documented (driver, demo disk, photos
+       of the board); nothing is known about the 40 column version. */
+    if (hrt_columns() == 40) {
+        ui_error("Cannot enable HRT: only 80 column machines are supported\n"
+                 "(8032, 8096, 8296, SuperPET).");
+        log_message(pethrt_log, "Cannot enable HRT: 40 column machine.");
+        return -1;
+    }
     if (hrt_ram == NULL) {
         hrt_ram = lib_malloc(HRT_RAM_SIZE);
     }
@@ -423,6 +470,16 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
     int ly;
 
     if (hrt_ram == NULL) {
+        return;
+    }
+    if (crtc.hw_cols != 2) {
+        /* 40 column machine (model changed after enabling): not supported */
+        static int warned = 0;
+
+        if (!warned) {
+            warned = 1;
+            log_message(pethrt_log, "HRT: 40 column machine, board picture not shown.");
+        }
         return;
     }
     if (width > (int)crtc.screen_width) {
@@ -476,11 +533,8 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
         int ra = ly % hrt_lines;
         unsigned int yy = (((hrt_crtc[12] + row) & 0x3f) << 3) | (ra & 7);
         unsigned int base = ((yy & 0xff) << 8) | ((yy & 0x100) >> 1);
-        /* The board shifts 16 pixels per 1 MHz character clock. On 80
-           column machines that is one canvas pixel per board pixel, on 40
-           column machines (8 pixels per clock) two board pixels share one
-           canvas pixel. */
-        int shift = (crtc.hw_cols == 1) ? 1 : 0;
+        /* The board shifts 16 pixels per 1 MHz character clock, one canvas
+           pixel per board pixel on 80 column machines. */
         int linepix = hrt_line_pixels();
         int period = (crtc.rl_len + 1) * crtc.hw_cols * 8;   /* PET line, canvas pixels */
         int px = hrt_xoff;
@@ -493,7 +547,7 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
 
                 for (bit = 0; bit < 8; bit++, px++) {
                     /* past the end of the line: in again from the left */
-                    int x = text_x + ((px % linepix) >> shift);
+                    int x = text_x + (px % linepix);
 
                     if (x >= width) {
                         x -= period;

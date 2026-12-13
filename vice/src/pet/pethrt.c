@@ -41,15 +41,18 @@
  *  $EB82  "sync" - here: realign the board picture with the PET picture
  *  $EB83  "shift" - every access moves the picture one pixel to the right
  *
- * Only 80 column machines (12" monitor, 60 Hz editor): the driver and the
- * demo disk are for them; nothing is known about the 40 column version.
+ * Only 80 column machines: the driver and the demo disk are for them;
+ * nothing is known about the 40 column version.
  *
  * Mid-level emulation: the picture is drawn into the PET raster line through
- * the CRTC hires callback. From the board's 6545 only the window registers
- * are used (R1 width/16, R6 height/8, R12 start row, R13 start column, R9)
- * plus R0/R4/R5/R9 for the frame length, which lets the picture drift
- * vertically against the PET picture as on the real board (used by the
- * driver's frame adjust routine). R2/R3/R7 (sync) are not connected.
+ * the CRTC hires callback. From the board's 6545 the window registers are
+ * used (R1 width/16, R6 height/8, R12 start row, R13 start column, R9) plus
+ * R0/R4/R5/R9 for the line and frame length. Both CRTCs count the same
+ * 1 MHz clock; the board picture stands still only if its line and frame
+ * are as long as the PET's (the original driver's table matches the 60 Hz
+ * editor). Otherwise it drifts against the PET picture as on the real board
+ * (the driver's frame adjust routine uses this). R2/R3/R7 (sync) are not
+ * connected.
  */
 
 #include "vice.h"
@@ -86,15 +89,9 @@ static uint8_t hrt_ctrl = 1;    /* $EA83, text on after power-up */
 static uint8_t hrt_crtc_idx;    /* $EB80 */
 static uint8_t hrt_crtc[32];    /* 6545 registers */
 
-/* The HRT driver is for 60 Hz machines. VICE's 80 column models start with
-   the 50 Hz editor; enabling the board selects the 60 Hz one instead and
-   disabling restores the previous one (only if nobody changed it since). */
-#define HRT_EDITOR_50HZ "edit-4-80-b-50Hz.901474-04.bin"
-#define HRT_EDITOR_60HZ "edit-4-80-b-60Hz.901474-03.bin"
-static int hrt_editor_switched = 0;
-
-static int hrt_xoff;            /* pixels, from $EB83 */
-static int hrt_yoff;            /* raster lines, from the frame drift */
+/* Delay of the board picture against the PET picture, in board pixels
+   (16 per 1 MHz clock): one per $EB83 access, plus the frame drift. */
+static long hrt_phase;
 static int hrt_last_y = -1;
 
 static int pethrt_activate(void);
@@ -145,17 +142,9 @@ static void store_hrt_ea(uint16_t addr, uint8_t value)
     }
 }
 
-/* Length of one board line in board pixels: (R0 + 1) clocks of 16 pixels
-   (800 with the driver's table). The board runs freely next to the PET
-   picture, so its picture wraps around after one line. */
-static int hrt_line_pixels(void)
-{
-    return (hrt_crtc[0] + 1) * 16;
-}
-
 static void hrt_shift(void)
 {
-    hrt_xoff = (hrt_xoff + 1) % hrt_line_pixels();
+    hrt_phase++;
 }
 
 static uint8_t read_hrt_eb(uint16_t addr)
@@ -195,8 +184,7 @@ static void store_hrt_eb(uint16_t addr, uint8_t value)
             hrt_crtc[hrt_crtc_idx & 0x1f] = value;
             break;
         case 2:
-            hrt_xoff = 0;
-            hrt_yoff = 0;
+            hrt_phase = 0;
             break;
         default:
             hrt_shift();
@@ -215,9 +203,9 @@ static int pethrt_dump(void)
     for (i = 0; i < 18; i++) {
         mon_out(" %02x", hrt_crtc[i]);
     }
-    mon_out("\nWindow %d x %d at start row %d col %d, offset x %d y %d\n",
+    mon_out("\nWindow %d x %d at start row %d col %d, delay %ld pixels\n",
             hrt_crtc[1] * 16, hrt_crtc[6] * (hrt_crtc[9] + 1),
-            hrt_crtc[12], hrt_crtc[13], hrt_xoff, hrt_yoff);
+            hrt_crtc[12], hrt_crtc[13], hrt_phase);
     return 0;
 }
 
@@ -307,18 +295,6 @@ static int set_pethrt_enabled(int value, void *param)
         if (pethrt_activate() < 0) {
             return -1;
         }
-        {
-            const char *ed = NULL;
-
-            if (resources_get_string("EditorName", &ed) == 0 && ed != NULL
-                && strcmp(ed, HRT_EDITOR_50HZ) == 0) {
-                if (resources_set_string("EditorName", HRT_EDITOR_60HZ) == 0) {
-                    hrt_editor_switched = 1;
-                    log_message(pethrt_log, "Editor ROM set to %s (60 Hz, as the HRT driver"
-                                " expects); takes effect at the next reset.", HRT_EDITOR_60HZ);
-                }
-            }
-        }
         pethrt_ea_list_item = io_source_register(&pethrt_ea_device);
         pethrt_eb_list_item = io_source_register(&pethrt_eb_device);
         pethrt_enabled = 1;
@@ -331,16 +307,6 @@ static int set_pethrt_enabled(int value, void *param)
         pethrt_eb_list_item = NULL;
         pethrt_deactivate();
         pethrt_enabled = 0;
-        if (hrt_editor_switched) {
-            const char *ed = NULL;
-
-            if (resources_get_string("EditorName", &ed) == 0 && ed != NULL
-                && strcmp(ed, HRT_EDITOR_60HZ) == 0) {
-                resources_set_string("EditorName", HRT_EDITOR_50HZ);
-                log_message(pethrt_log, "Editor ROM set back to %s.", HRT_EDITOR_50HZ);
-            }
-            hrt_editor_switched = 0;
-        }
     }
     return 0;
 }
@@ -393,8 +359,7 @@ void pethrt_powerup(void)
     hrt_ctrl = 1;
     hrt_crtc_idx = 0;
     memset(hrt_crtc, 0, sizeof(hrt_crtc));
-    hrt_xoff = 0;
-    hrt_yoff = 0;
+    hrt_phase = 0;
 }
 
 void pethrt_reset(void)
@@ -460,14 +425,49 @@ static int frame_lines(const uint8_t *regs)
     return (regs[4] + 1) * (regs[9] + 1) + regs[5];
 }
 
+/* Draw board line ln (0 = first line of the frame) into the PET raster line,
+   board pixel 0 at canvas x; only inside the PET display area. */
+static void draw_board_line(uint8_t *line, int ln, int x, int left, int right)
+{
+    int hrt_lines = hrt_crtc[9] + 1;
+    int row, ra, col, half, bit;
+    unsigned int yy, base;
+
+    if (ln < 0 || ln >= hrt_crtc[6] * hrt_lines) {
+        return;
+    }
+    row = ln / hrt_lines;
+    ra = ln % hrt_lines;
+    yy = (((hrt_crtc[12] + row) & 0x3f) << 3) | (ra & 7);
+    base = ((yy & 0xff) << 8) | ((yy & 0x100) >> 1);
+
+    /* 16 board pixels per 1 MHz character clock, one canvas pixel per board
+       pixel on 80 column machines */
+    for (col = 0; col < hrt_crtc[1]; col++) {
+        for (half = 0; half < 2; half++) {
+            unsigned int xb = ((((unsigned int)hrt_crtc[13] + col) & 0x3f) << 1) | half;
+            uint8_t d = hrt_ram[base | xb];
+
+            for (bit = 0; bit < 8; bit++, x++) {
+                if (x >= left && x < right && (d & (0x80 >> bit))) {
+                    line[x] = 1;
+                }
+            }
+        }
+    }
+}
+
 static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8)
 {
     uint8_t *line = crtc.raster.draw_buffer_ptr;
     int text_x = crtc.xoffset + crtc.hjitter;
     int width = (crtc.rl_len + 1) * crtc.hw_cols * 8 + text_x;
     int y = crtc.current_charline * (crtc.regs[9] + 1) + ymod8;
-    int hrt_lines;
-    int ly;
+    long pet_line = (crtc.regs[0] + 1) * 16L;     /* board pixels */
+    long hrt_line = (hrt_crtc[0] + 1) * 16L;
+    long hrt_frame = frame_lines(hrt_crtc) * hrt_line;
+    long h;
+    int ln;
 
     if (hrt_ram == NULL) {
         return;
@@ -486,77 +486,37 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
         width = (int)crtc.screen_width;
     }
 
-    /* New PET frame: let the board picture drift by the difference of the
-       frame lengths (the HRT driver adjusts the picture with R5). */
+    /* New PET frame: the board picture drifts by the difference of the two
+       frames (in time). The HRT driver adjusts the picture with R5. */
     if (y < hrt_last_y && hrt_crtc[9] != 0) {
-        int pet = frame_lines(crtc.regs);
-        int diff = frame_lines(hrt_crtc) - pet;
-
-        if (diff != 0 && pet > 0) {
-            hrt_yoff = (hrt_yoff + diff) % pet;
-        }
+        hrt_phase += hrt_frame - frame_lines(crtc.regs) * pet_line;
     }
     hrt_last_y = y;
-
-    /* The board picture wraps around: vertically after one PET frame,
-       horizontally after one board line. Keep both offsets in range. */
-    {
-        int pet = frame_lines(crtc.regs);
-
-        if (pet > 0) {
-            hrt_yoff %= pet;
-            if (hrt_yoff < 0) {
-                hrt_yoff += pet;
-            }
+    if (hrt_frame > 0) {
+        hrt_phase %= hrt_frame;
+        if (hrt_phase < 0) {
+            hrt_phase += hrt_frame;
         }
-        hrt_xoff %= hrt_line_pixels();
     }
 
     if (!(hrt_ctrl & 1)) {
         memset(line, 0, (size_t)width);
     }
-    if (!(hrt_ctrl & 2)) {
+    if (!(hrt_ctrl & 2) || hrt_frame <= 0) {
         return;
     }
 
-    hrt_lines = hrt_crtc[9] + 1;
-    ly = y - hrt_yoff;
-    if (ly < 0) {
-        ly += frame_lines(crtc.regs);     /* came in again from the top */
+    /* Board position at the start of this PET line. With different line
+       lengths one PET line shows the end of one board line and the start of
+       the next; past the end of the board frame it starts again at the top. */
+    h = (long)y * pet_line - hrt_phase;
+    h %= hrt_frame;
+    if (h < 0) {
+        h += hrt_frame;
     }
-    if (ly < 0 || ly >= hrt_crtc[6] * hrt_lines) {
-        return;
-    }
-
-    {
-        int row = ly / hrt_lines;
-        int ra = ly % hrt_lines;
-        unsigned int yy = (((hrt_crtc[12] + row) & 0x3f) << 3) | (ra & 7);
-        unsigned int base = ((yy & 0xff) << 8) | ((yy & 0x100) >> 1);
-        /* The board shifts 16 pixels per 1 MHz character clock, one canvas
-           pixel per board pixel on 80 column machines. */
-        int linepix = hrt_line_pixels();
-        int period = (crtc.rl_len + 1) * crtc.hw_cols * 8;   /* PET line, canvas pixels */
-        int px = hrt_xoff;
-        int col, half, bit;
-
-        for (col = 0; col < hrt_crtc[1]; col++) {
-            for (half = 0; half < 2; half++) {
-                unsigned int xb = ((((unsigned int)hrt_crtc[13] + col) & 0x3f) << 1) | half;
-                uint8_t d = hrt_ram[base | xb];
-
-                for (bit = 0; bit < 8; bit++, px++) {
-                    /* past the end of the line: in again from the left */
-                    int x = text_x + (px % linepix);
-
-                    if (x >= width) {
-                        x -= period;
-                    }
-                    if (x >= 0 && x < width && (d & (0x80 >> bit))) {
-                        line[x] = 1;
-                    }
-                }
-            }
-        }
-    }
+    ln = (int)(h / hrt_line);
+    h %= hrt_line;
+    draw_board_line(line, ln, text_x - (int)h, text_x, width);
+    draw_board_line(line, (ln + 1) % frame_lines(hrt_crtc), text_x + (int)(hrt_line - h),
+                    text_x, width);
 }

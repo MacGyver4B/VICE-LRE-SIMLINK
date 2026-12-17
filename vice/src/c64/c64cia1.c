@@ -433,9 +433,10 @@ static uint8_t read_ciapb(cia_context_t *cia_context)
     return byte;
 }
 
+/* SRQ of the serial bus sets FLAG: let the drives catch up first */
 static void read_ciaicr(cia_context_t *cia_context)
 {
-    if (burst_mod == BURST_MOD_CIA1) {
+    if (burst_mod == BURST_MOD_CIA1 || drive_fast_serial_present()) {
         drive_catch_up_hook(maincpu_clk);
     }
 }

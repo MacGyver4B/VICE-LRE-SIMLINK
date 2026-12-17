@@ -90,6 +90,10 @@ void iec_fast_drive_write(uint8_t data, unsigned int dnr)
 {
 }
 
+void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk)
+{
+}
+
 #ifdef DEBUG
 void debug_iec_drv_read(unsigned int data)
 {

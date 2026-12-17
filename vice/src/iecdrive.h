@@ -54,6 +54,9 @@ uint8_t parallel_cable_drive_read(int port, int handshake);
 
 void iec_fast_drive_write(uint8_t data, unsigned int dnr);
 void iec_fast_drive_direction(int direction, unsigned int dnr);
+/* SRQ as driven by a drive's fast serial output (1570/1571/1581: CIA CNT),
+   level 0 = low, clk = main CPU clock of the change */
+void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk);
 
 void iec_update_cpu_bus(uint8_t data);
 void iec_update_ports(void);

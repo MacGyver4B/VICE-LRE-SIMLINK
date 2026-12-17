@@ -1161,6 +1161,36 @@ void drive_cpu_set_overflow(diskunit_context_t *drv)
     }
 }
 
+/* drive types with a fast serial bus (CIA SP/CNT on DATA/SRQ) */
+int drive_has_fast_serial(diskunit_context_t *unit)
+{
+    switch (unit->type) {
+        case DRIVE_TYPE_1570:
+        case DRIVE_TYPE_1571:
+        case DRIVE_TYPE_1571CR:
+        case DRIVE_TYPE_1581:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+/* is any enabled drive able to drive SRQ (computer side: catch up the drives
+   before reading the CIA that sees SRQ on FLAG) */
+int drive_fast_serial_present(void)
+{
+    unsigned int dnr;
+
+    for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
+        diskunit_context_t *unit = diskunit_context[dnr];
+
+        if (unit->enable && drive_has_fast_serial(unit)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* make given drive catch up with the given (main-) clock
    Updates the given drive eg before a IEC port line is read or written,
    _unless_ the "no idle" mode is active.
@@ -1195,15 +1225,21 @@ void drive_catch_up_hook(CLOCK clk_value)
 */
 void drive_cycle_hook(void)
 {
-    unsigned int dnr, noidle = 0;
+    unsigned int dnr, noidle = 0, fastsync = 0;
     for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
         diskunit_context_t *unit = diskunit_context[dnr];
 
         if (unit->enable && unit->idling_method == DRIVE_IDLE_NO_IDLE) {
             noidle++;
         }
+        /* fast serial output (SRQ, DATA) or Drive%dFastSerialSync: keep
+           the drive in step, so its edges reach the computer in time */
+        if (unit->enable && (unit->fast_ser_dir || unit->fast_ser_sync)
+            && drive_has_fast_serial(unit)) {
+            fastsync++;
+        }
     }
-    if (noidle > 1) {
+    if (noidle > 1 || fastsync) {
         drive_cpu_execute_in_step(maincpu_clk);
     }
     for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {

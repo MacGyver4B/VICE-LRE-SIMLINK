@@ -41,6 +41,8 @@
 /* Fast IEC for C64 with burst mod */
 
 static int fast_drive_direction[NUM_DISK_UNITS];
+/* bit n set: disk unit n pulls SRQ low */
+static unsigned int srq_low = 0;
 int burst_mod;
 
 int set_burst_mod(int mode, void *param)
@@ -65,6 +67,7 @@ void c64fastiec_init(void)
     for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
         fast_drive_direction[dnr] = 1;
     }
+    srq_low = 0;
 }
 
 void c64fastiec_fast_cpu_write(uint8_t data)
@@ -115,4 +118,22 @@ void iec_fast_drive_direction(int direction, unsigned int dnr)
 {
     /* 0: input */
     fast_drive_direction[dnr] = direction;
+}
+
+/* SRQ of the serial bus is wired to FLAG of CIA 1 (together with the
+   datasette read line). Every falling edge of the wired-AND SRQ line sets
+   FLAG. The datasette only sends edges in VICE, without a level, so a
+   datasette holding the line low is not taken into account. */
+void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk)
+{
+    unsigned int old_low = srq_low;
+
+    if (level) {
+        srq_low &= ~(1u << dnr);
+    } else {
+        srq_low |= 1u << dnr;
+    }
+    if (!old_low && srq_low) {
+        ciacore_set_flag_clk(machine_context.cia1, clk);
+    }
 }

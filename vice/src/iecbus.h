@@ -80,6 +80,12 @@ typedef struct iecbus_s {
 
     /*! \todo document */
     uint8_t iec_fast_1541;
+
+    /*!
+     * fast serial outputs of the drive (1570/1571/1581: CIA SP on DATA),
+     * ANDed into drv_bus, 0xff when not driven
+     */
+    uint8_t drv_fast[IECBUS_NUM];
 } iecbus_t;
 
 extern iecbus_t iecbus;

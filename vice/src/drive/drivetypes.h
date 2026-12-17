@@ -225,6 +225,17 @@ typedef struct diskunit_context_s {
     /* FD2000/4000 RTC save? */
     int rtc_save;
 
+    /* Fast serial bus of the 1570/1571/1581: while FSDIR (fast serial
+       direction) is output, the CIA's SP drives DATA and its CNT drives SRQ
+       through open collector buffers. Lines are low when the flag is set. */
+    int fast_ser_dir;
+    int fast_ser_sp_low;
+    int fast_ser_cnt_low;
+    int fast_ser_srq_low;
+    /* resource Drive%dFastSerialSync: run the drive in step with the main
+       CPU after every instruction, also while FSDIR is input */
+    int fast_ser_sync;
+
     /* CMDHD allow for disk expansion or keep fixed, 0=expand, other = max size */
     /* value is in 512 byte sectors */
     unsigned int fixed_size;

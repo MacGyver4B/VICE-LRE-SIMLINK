@@ -97,6 +97,10 @@ void iec_fast_drive_direction(int direction, unsigned int dnr)
 {
 }
 
+void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk)
+{
+}
+
 void plus4iec_init(void)
 {
     iecbus_update_ports = iec_update_ports;

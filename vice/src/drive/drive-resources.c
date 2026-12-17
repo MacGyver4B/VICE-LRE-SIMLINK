@@ -426,6 +426,16 @@ static int set_drive_wobble_rev(int val, void *param)
     return 0;
 }
 
+static int set_drive_fast_serial_sync(int val, void *param)
+{
+    unsigned int dnr;
+
+    dnr = vice_ptr_to_uint(param);
+    diskunit_context[dnr]->fast_ser_sync = val ? 1 : 0;
+
+    return 0;
+}
+
 static int set_drive_rtc_save(int val, void *param)
 {
     unsigned int dnr;
@@ -472,6 +482,12 @@ static resource_int_t res_drive[] = {
 static resource_int_t res_drive_rtc[] = {
     { NULL, 0, RES_EVENT_NO, NULL,
       NULL, set_drive_rtc_save, NULL },
+    RESOURCE_INT_LIST_END
+};
+
+static resource_int_t res_drive_fast_serial[] = {
+    { NULL, 0, RES_EVENT_SAME, NULL,
+      NULL, set_drive_fast_serial_sync, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -532,6 +548,13 @@ int drive_resources_init(void)
             if (resources_register_int(res_drive_rtc) < 0) {
                 return -1;
             }
+            res_drive_fast_serial[0].name
+                = lib_msprintf("Drive%iFastSerialSync", dnr + 8);
+            res_drive_fast_serial[0].value_ptr = &(unit->fast_ser_sync);
+            res_drive_fast_serial[0].param = vice_uint_to_ptr(dnr);
+            if (resources_register_int(res_drive_fast_serial) < 0) {
+                return -1;
+            }
         }
 
         if (resources_register_int(res_drive) < 0) {
@@ -543,6 +566,7 @@ int drive_resources_init(void)
         }
         if (has_iec) {
             lib_free(res_drive_rtc[0].name);
+            lib_free(res_drive_fast_serial[0].name);
         }
     }
 

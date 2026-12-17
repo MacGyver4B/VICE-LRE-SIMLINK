@@ -36,6 +36,7 @@
 #include "drivesync.h"
 #include "drivetypes.h"
 #include "glue1571.h"
+#include "iec.h"
 #include "iecbus.h"
 #include "iecdrive.h"
 #include "interrupt.h"
@@ -159,6 +160,7 @@ static void store_pra(via_context_t *via_context, uint8_t byte, uint8_t oldpa_va
         }
         if ((oldpa_value ^ byte) & 0x02) {
             iec_fast_drive_direction(byte & 2, via1p->number);
+            iec_fast_serial_set_dir(dc, *(via_context->clk_ptr), byte & 2);
         }
     } else {
         switch (dc->parallel_cable) {
@@ -195,6 +197,7 @@ static void undump_prb(via_context_t *via_context, uint8_t byte)
         *drive_bus = ((((*drive_data) << 3) & 0x40)
                       | (((*drive_data) << 6)
                          & ((uint32_t)(~(*drive_data) ^ iecbus->cpu_bus) << 3) & 0x80));
+        *drive_bus &= iecbus->drv_fast[via1p->number + 8];
 
         iecbus->cpu_port = iecbus->cpu_bus;
         for (unit = 4; unit < 8 + NUM_DISK_UNITS; unit++) {
@@ -230,6 +233,7 @@ static void store_prb(via_context_t *via_context, uint8_t byte, uint8_t p_oldpb,
             *drive_bus = ((((*drive_data) << 3) & 0x40)
                           | (((*drive_data) << 6)
                              & ((uint32_t)(~(*drive_data) ^ iecbus->cpu_bus) << 3) & 0x80));
+            *drive_bus &= iecbus->drv_fast[via1p->number + 8];
 
             iecbus->cpu_port = iecbus->cpu_bus;
             for (unit = 4; unit < 8 + NUM_DISK_UNITS; unit++) {

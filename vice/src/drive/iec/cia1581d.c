@@ -34,6 +34,7 @@
 #include "debug.h"
 #include "drive.h"
 #include "drivetypes.h"
+#include "iec.h"
 #include "iecbus.h"
 #include "iecdrive.h"
 #include "interrupt.h"
@@ -108,6 +109,16 @@ static void pulse_ciapc(cia_context_t *cia_context, CLOCK rclk)
 {
 }
 
+static void set_sp(cia_context_t *cia_context, CLOCK rclk, bool bit)
+{
+    iec_fast_serial_set_sp((diskunit_context_t *)(cia_context->context), rclk, bit);
+}
+
+static void set_cnt(cia_context_t *cia_context, CLOCK rclk, bool bit)
+{
+    iec_fast_serial_set_cnt((diskunit_context_t *)(cia_context->context), rclk, bit);
+}
+
 #define PRE_STORE_CIA
 #define PRE_READ_CIA
 #define PRE_PEEK_CIA
@@ -163,6 +174,7 @@ static void store_ciapb(cia_context_t *cia_context, CLOCK rclk, uint8_t byte)
                         | (((*drive_data) << 6)
                             & (((*drive_data)
                                     | cia1581p->iecbus->cpu_bus) << 3) & 0x80)));
+            *drive_bus &= cia1581p->iecbus->drv_fast[cia1581p->number + 8];
 
             cia1581p->iecbus->cpu_port = cia1581p->iecbus->cpu_bus;
             for (unit = 4; unit < 8 + NUM_DISK_UNITS; unit++) {
@@ -179,6 +191,8 @@ static void store_ciapb(cia_context_t *cia_context, CLOCK rclk, uint8_t byte)
         }
 
         iec_fast_drive_direction(byte & 0x20, cia1581p->number);
+        iec_fast_serial_set_dir((diskunit_context_t *)(cia_context->context),
+                                rclk, byte & 0x20);
     }
 }
 
@@ -243,6 +257,9 @@ void cia1581_init(diskunit_context_t *ctxptr)
 {
     ciacore_init(ctxptr->cia1581, ctxptr->cpu->alarm_context,
                  ctxptr->cpu->int_status);
+    /* fast serial outputs (set after ciacore_init(), which clears them) */
+    ctxptr->cia1581->set_sp = set_sp;
+    ctxptr->cia1581->set_cnt = set_cnt;
 }
 
 void cia1581_setup_context(diskunit_context_t *ctxptr)

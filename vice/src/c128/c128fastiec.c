@@ -102,6 +102,12 @@ void iec_fast_drive_direction(int direction, unsigned int dnr)
     fast_drive_direction[dnr] = direction;
 }
 
+void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk)
+{
+    /* TODO: SRQ to FLAG of CIA 1 like on the C64; fast serial is done
+       by the burst code above */
+}
+
 void c64fastiec_fast_cpu_write(uint8_t data)
 {
 }

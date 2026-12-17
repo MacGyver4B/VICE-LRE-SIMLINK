@@ -1034,6 +1034,43 @@ int drive_num_leds(unsigned int dnr)
     }
 }
 
+/* main CPU clock of the current drive clock: while the drive catches up
+   to exec_target_clk, map back from the end of the catch-up (stop_clk,
+   cycle_accum); outside of it the drive is in step with the main CPU */
+CLOCK drive_event_main_clock(diskunit_context_t *unit)
+{
+    return drive_event_main_clock_at(unit, *unit->clk_ptr);
+}
+
+/* the same for an earlier drive clock dclk (<= the current drive clock) */
+CLOCK drive_event_main_clock_at(diskunit_context_t *unit, CLOCK dclk)
+{
+    drivecpu_context_t *cpu = unit->cpu;
+    unsigned int sync = (unsigned int)unit->cpud->sync_factor;
+    unsigned __int128 back;
+
+    if (sync == 0) {
+        return cpu->exec_active ? cpu->exec_target_clk : maincpu_clk;
+    }
+    if (!cpu->exec_active) {
+        /* drive in step with the main CPU: go back from now */
+        CLOCK now = *unit->clk_ptr;
+        if (dclk >= now) {
+            return maincpu_clk;
+        }
+        back = ((unsigned __int128)(now - dclk) * 65536u) / sync;
+        return (back > maincpu_clk) ? 0 : maincpu_clk - (CLOCK)back;
+    }
+    if (dclk >= cpu->stop_clk) {
+        return cpu->exec_target_clk;
+    }
+    back = ((unsigned __int128)(cpu->stop_clk - dclk - 1) * 65536u + cpu->cycle_accum) / sync;
+    if (back > cpu->exec_target_clk) {
+        return 0;
+    }
+    return cpu->exec_target_clk - (CLOCK)back;
+}
+
 /* run drive cpu for given main clock value */
 void drive_cpu_execute_one(diskunit_context_t *drv, CLOCK clk_value)
 {

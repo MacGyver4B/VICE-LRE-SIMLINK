@@ -33,7 +33,8 @@
  *   kff2hle_buf()  64 KiB data buffer (dat_buf), addressed by the pointers
  *
  * Version 1, 2026-12-07.
- * Version 2, 2026-12-08: KFF2HLE_CRT_KEEP (LED only).  Change KFF2HLE_API_VERSION on every incompatible
+ * Version 2, 2026-12-08: KFF2HLE_CRT_KEEP (LED only).
+ * Version 3, 2026-12-17: usb_read/usb_write (USB serial of the KFF2, e.g. TCP).  Change KFF2HLE_API_VERSION on every incompatible
  * change.
  */
 
@@ -42,7 +43,7 @@
 
 #include <stdint.h>
 
-#define KFF2HLE_API_VERSION     2
+#define KFF2HLE_API_VERSION     3
 
 #define KFF2HLE_RAM_SIZE        0x100
 #define KFF2HLE_BUF_SIZE        0x10000
@@ -113,6 +114,12 @@ typedef struct kff2hle_host_s {
     int (*sd_write)(const uint8_t *buf, uint32_t sector, uint32_t count); /* 0 = ok */
 
     void (*log)(const char *text);      /* debug output into the VICE log */
+
+    /* --- USB serial (CDC) of the KFF2, e.g. a TCP connection in VICE.
+       NULL if not available.  This is real time from outside: only for
+       transfers from/to the PC, not for reproducible tests of the C64 side. --- */
+    int (*usb_read)(uint8_t *buf, int max);        /* bytes there now (0 = none), never blocks */
+    int (*usb_write)(const uint8_t *buf, int len); /* 0 = ok (blocks until sent) */
 } kff2hle_host_t;
 
 /* --- provided by the firmware library --- */

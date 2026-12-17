@@ -118,9 +118,23 @@ static void iec_debug_ports(void)
 
 int c64iec_active = 1;
 
+/* computer outputs as written to $DD00, and DATA pulled by the CIA's SP
+   through the burst mod (0x7f) */
+static uint8_t cpu_bus_port = 0xff;
+static uint8_t cpu_bus_fast = 0xff;
+
 void iec_update_cpu_bus(uint8_t data)
 {
-    iecbus.cpu_bus = (((data << 2) & 0x80) | ((data << 2) & 0x40) | ((data << 1) & 0x10));
+    cpu_bus_port = (((data << 2) & 0x80) | ((data << 2) & 0x40) | ((data << 1) & 0x10));
+    iecbus.cpu_bus = cpu_bus_port & cpu_bus_fast;
+}
+
+/* burst mod: the CIA's SP pulls DATA (low != 0) or releases it */
+void c64iec_set_fast_data(int low)
+{
+    cpu_bus_fast = low ? 0x7f : 0xff;
+    iecbus.cpu_bus = cpu_bus_port & cpu_bus_fast;
+    iec_update_ports();
 }
 
 void iec_update_ports(void)

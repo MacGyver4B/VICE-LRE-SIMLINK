@@ -1640,25 +1640,32 @@ void ciacore_set_flag(cia_context_t *cia_context)
  * while catching up. The clock is clamped to the range the interrupt logic
  * can still take: not before what it has already processed, not after now.
  */
-void ciacore_set_flag_clk(cia_context_t *cia_context, CLOCK clk)
+static CLOCK ciacore_async_clamp(cia_context_t *cia_context, CLOCK clk)
 {
     CLOCK now = *(cia_context->clk_ptr);
 
-    DBG(("ciacore_set_flag_clk"));
     if (clk > now) {
         clk = now;
     }
     if (clk < cia_context->ifr_clock) {
         clk = cia_context->ifr_clock;
     }
-    ciacore_async_interrupt_clk(cia_context, CIA_IM_FLG, clk);
+    return clk;
+}
+
+void ciacore_set_flag_clk(cia_context_t *cia_context, CLOCK clk)
+{
+    DBG(("ciacore_set_flag_clk"));
+    ciacore_async_interrupt_clk(cia_context, CIA_IM_FLG,
+                                ciacore_async_clamp(cia_context, clk));
 }
 
 /*
  * Shortcut to shift a whole byte into the shift register all at once
  * instead of bit-by-bit.
  */
-void ciacore_set_sdr(cia_context_t *cia_context, uint8_t data)
+static void ciacore_set_sdr_clk(cia_context_t *cia_context, uint8_t data,
+                                CLOCK clk)
 {
     if ((cia_context->c_cia[CIA_CRA] & CIA_CRA_SPMODE) == CIA_CRA_SPMODE_IN) {
 
@@ -1670,13 +1677,26 @@ void ciacore_set_sdr(cia_context_t *cia_context, uint8_t data)
          * cia_context->sdr_delay |= CIA_SDR_SET_SDR_IRQ2;
          * and enable the sdr_alarm ?
          */
-        ciacore_async_interrupt(cia_context, CIA_IM_SDR);
+        ciacore_async_interrupt_clk(cia_context, CIA_IM_SDR,
+                                    ciacore_async_clamp(cia_context, clk));
 
         alarm_unset(cia_context->sdr_alarm);
     }
 }
 
+void ciacore_set_sdr(cia_context_t *cia_context, uint8_t data)
+{
+    ciacore_set_sdr_clk(cia_context, data, *(cia_context->clk_ptr));
+}
+
 void ciacore_set_cnt(cia_context_t *cia_context, bool data)
+{
+    ciacore_set_cnt_clk(cia_context, data, *(cia_context->clk_ptr));
+}
+
+/* CNT input changing at an earlier clock (a byte completed by it raises the
+   SDR interrupt at that clock, as far as the interrupt logic allows) */
+void ciacore_set_cnt_clk(cia_context_t *cia_context, bool data, CLOCK clk)
 {
     /* Is the CNT input changing? */
     if (data != cia_context->cnt_in_state) {
@@ -1711,7 +1731,8 @@ void ciacore_set_cnt(cia_context_t *cia_context, bool data)
                 cia_context->shifter |= cia_context->sp_in_state;
 
                 if (cia_context->sr_bits == 0) {
-                    ciacore_set_sdr(cia_context, cia_context->shifter & 0xFF);
+                    ciacore_set_sdr_clk(cia_context, cia_context->shifter & 0xFF,
+                                        clk);
                     /* Most likely not needed:
                      * cia_context->sr_bits = 16;
                      * because it's set to 16 anyway on the next falling edge.

@@ -29,6 +29,8 @@
 
 #include "types.h"
 
+struct cia_context_s;
+
 #define BURST_MOD_NONE 0
 #define BURST_MOD_CIA1 1
 #define BURST_MOD_CIA2 2
@@ -37,6 +39,8 @@ extern int burst_mod;
 
 void c64fastiec_init(void);
 void c64fastiec_fast_cpu_write(uint8_t data);
+void c64fastiec_cia_set_cnt(struct cia_context_s *cia_context, CLOCK rclk, bool bit);
+void c64fastiec_cia_set_sp(struct cia_context_s *cia_context, CLOCK rclk, bool bit);
 int set_burst_mod(int mode, void *param);
 
 #endif

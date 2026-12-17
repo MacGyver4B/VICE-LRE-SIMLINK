@@ -457,16 +457,14 @@ static void store_sdr(cia_context_t *cia_context, uint8_t byte)
         store_userport_sp1(byte);
     }
 
-    if (c64iec_active) {
-        if (burst_mod == BURST_MOD_CIA1) {
-            c64fastiec_fast_cpu_write((uint8_t)byte);
-        }
-    }
 }
 
 void cia1_init(cia_context_t *cia_context)
 {
     ciacore_init(machine_context.cia1, maincpu_alarm_context, maincpu_int_status);
+    /* burst mod: SP and CNT on DATA and SRQ (set after ciacore_init()) */
+    machine_context.cia1->set_cnt = c64fastiec_cia_set_cnt;
+    machine_context.cia1->set_sp = c64fastiec_cia_set_sp;
 }
 
 void cia1_setup_context(machine_context_t *machinecontext)

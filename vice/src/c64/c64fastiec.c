@@ -24,26 +24,35 @@
  *
  */
 
+
 #include "vice.h"
 
 #include "c64fastiec.h"
 #include "c64.h"
+#include "c64iec.h"
 #include "cia.h"
-#include "via.h"
 #include "drive.h"
 #include "drivetypes.h"
+#include "iecbus.h"
 #include "iecdrive.h"
 #include "maincpu.h"
 #include "types.h"
-#include "drive/iec/cmdhd.h"
 
 
-/* Fast IEC for C64 with burst mod */
+/* Fast serial bus of the C64: SRQ goes to FLAG of CIA 1 (together with the
+   datasette read line). With the burst mod, SP and CNT of CIA 1 or CIA 2 are
+   wired to DATA and SRQ as well (user port pins 5/4 or 7/6), so the C64 can
+   receive and send bit by bit like a C128.
 
-static int fast_drive_direction[NUM_DISK_UNITS];
-/* bit n set: disk unit n pulls SRQ low */
-static unsigned int srq_low = 0;
+   All devices pull SRQ and DATA open collector (wired-AND). Every edge is
+   passed on with its clock: a drive's to the computer, the computer's to
+   the drives, which are caught up first. */
+
 int burst_mod;
+
+/* bit n set: disk unit n pulls SRQ low; HOST_SRQ: the burst mod CIA's CNT */
+#define HOST_SRQ (1u << NUM_DISK_UNITS)
+static unsigned int srq_low = 0;
 
 int set_burst_mod(int mode, void *param)
 {
@@ -57,73 +66,99 @@ int set_burst_mod(int mode, void *param)
     }
 
     burst_mod = mode;
+
+    /* a CIA that is no longer wired releases the lines */
+    if (srq_low & HOST_SRQ) {
+        srq_low &= ~HOST_SRQ;
+    }
+    c64iec_set_fast_data(0);
     return 0;
 }
 
 void c64fastiec_init(void)
 {
-    unsigned int dnr;
-
-    for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
-        fast_drive_direction[dnr] = 1;
-    }
     srq_low = 0;
 }
 
-void c64fastiec_fast_cpu_write(uint8_t data)
+/* the CIA wired by the burst mod, if any */
+static cia_context_t *burst_cia(void)
 {
+    switch (burst_mod) {
+        case BURST_MOD_CIA1:
+            return machine_context.cia1;
+        case BURST_MOD_CIA2:
+            return machine_context.cia2;
+        default:
+            return NULL;
+    }
+}
+
+/* the CIA of a drive that receives on the fast serial bus (FSDIR input) */
+static cia_context_t *drive_fast_cia(diskunit_context_t *unit)
+{
+    if (!unit->enable || unit->fast_ser_dir) {
+        return NULL;
+    }
+    switch (unit->type) {
+        case DRIVE_TYPE_1570:
+        case DRIVE_TYPE_1571:
+        case DRIVE_TYPE_1571CR:
+            return unit->cia1571;
+        case DRIVE_TYPE_1581:
+            return unit->cia1581;
+        default:
+            return NULL;
+    }
+}
+
+/* level of DATA on the bus (1 = high) */
+static int data_level(void)
+{
+    return (iecbus.cpu_port & 0x80) ? 1 : 0;
+}
+
+/* SRQ changed by device "who" (drive bit or HOST_SRQ) at main clock clk */
+static void srq_changed(unsigned int old_low, unsigned int who, CLOCK clk)
+{
+    int level = srq_low ? 0 : 1;
+    cia_context_t *cia;
     unsigned int dnr;
 
-    for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
-        diskunit_context_t *unit = diskunit_context[dnr];
+    if ((old_low ? 0 : 1) == level) {
+        return;
+    }
 
-        if (unit->enable) {
-            drive_catch_up_one_hook(unit, maincpu_clk);
-            switch (unit->type) {
-                case DRIVE_TYPE_1570:
-                case DRIVE_TYPE_1571:
-                case DRIVE_TYPE_1571CR:
-                    ciacore_set_sdr(unit->cia1571, data);
-                    break;
-                case DRIVE_TYPE_1581:
-                    ciacore_set_sdr(unit->cia1581, data);
-                    break;
-                case DRIVE_TYPE_2000:
-                case DRIVE_TYPE_4000:
-                    viacore_set_sr(unit->via4000, data);
-                    break;
-                case DRIVE_TYPE_CMDHD:
-                    viacore_set_sr(unit->cmdhd->via10, data);
-                    break;
+    /* falling edge: FLAG of CIA 1 */
+    if (!level) {
+        ciacore_set_flag_clk(machine_context.cia1, clk);
+    }
+
+    /* SRQ on CNT, DATA on SP of the burst mod CIA (it ignores CNT while its
+       serial port is output) */
+    cia = burst_cia();
+    if (cia != NULL && who != HOST_SRQ) {
+        ciacore_set_sp(cia, data_level());
+        ciacore_set_cnt_clk(cia, level, clk);
+    }
+
+    /* and of every drive receiving on the fast serial bus */
+    if (cia != NULL) {
+        for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
+            cia_context_t *dcia;
+
+            if ((1u << dnr) == who) {
+                continue;
+            }
+            dcia = drive_fast_cia(diskunit_context[dnr]);
+            if (dcia != NULL) {
+                ciacore_set_sp(dcia, data_level());
+                ciacore_set_cnt(dcia, level);
             }
         }
     }
 }
 
-void iec_fast_drive_write(uint8_t data, unsigned int dnr)
-{
-    if (fast_drive_direction[dnr]) {
-        switch (burst_mod) {
-            case BURST_MOD_CIA1:
-                ciacore_set_sdr(machine_context.cia1, data);
-                break;
-            case BURST_MOD_CIA2:
-                ciacore_set_sdr(machine_context.cia2, data);
-                break;
-        }
-    }
-}
-
-void iec_fast_drive_direction(int direction, unsigned int dnr)
-{
-    /* 0: input */
-    fast_drive_direction[dnr] = direction;
-}
-
-/* SRQ of the serial bus is wired to FLAG of CIA 1 (together with the
-   datasette read line). Every falling edge of the wired-AND SRQ line sets
-   FLAG. The datasette only sends edges in VICE, without a level, so a
-   datasette holding the line low is not taken into account. */
+/* SRQ as driven by a drive's fast serial output */
 void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk)
 {
     unsigned int old_low = srq_low;
@@ -133,7 +168,41 @@ void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk)
     } else {
         srq_low |= 1u << dnr;
     }
-    if (!old_low && srq_low) {
-        ciacore_set_flag_clk(machine_context.cia1, clk);
+    srq_changed(old_low, 1u << dnr, clk);
+}
+
+/* serial port outputs of CIA 1 and CIA 2 (ciacore set_cnt/set_sp hooks) */
+void c64fastiec_cia_set_cnt(cia_context_t *cia_context, CLOCK rclk, bool bit)
+{
+    unsigned int old_low = srq_low;
+
+    if (cia_context != burst_cia()) {
+        return;
     }
+    /* the drives see the edge at this clock */
+    drive_catch_up_hook(rclk);
+    if (bit) {
+        srq_low &= ~HOST_SRQ;
+    } else {
+        srq_low |= HOST_SRQ;
+    }
+    srq_changed(old_low, HOST_SRQ, rclk);
+}
+
+void c64fastiec_cia_set_sp(cia_context_t *cia_context, CLOCK rclk, bool bit)
+{
+    if (cia_context != burst_cia()) {
+        return;
+    }
+    drive_catch_up_hook(rclk);
+    c64iec_set_fast_data(!bit);
+}
+
+/* whole bytes are not passed any more, the bits go over SRQ and DATA */
+void iec_fast_drive_write(uint8_t data, unsigned int dnr)
+{
+}
+
+void iec_fast_drive_direction(int direction, unsigned int dnr)
+{
 }

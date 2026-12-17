@@ -94,6 +94,11 @@ int iec_available_busses(void)
     return IEC_BUS_IEC;
 }
 
+/* no burst mod on the DTV */
+void c64iec_set_fast_data(int low)
+{
+}
+
 void c64iec_init(void)
 {
     iecbus_update_ports = iec_update_ports;

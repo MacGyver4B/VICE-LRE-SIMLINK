@@ -57,6 +57,7 @@
 #include "reu.h"
 #include "types.h"
 #include "util.h"
+#include "vicesocket.h"
 
 static log_t kff2hle_log = LOG_DEFAULT;
 
@@ -356,6 +357,94 @@ static void host_log(const char *text)
     log_message(kff2hle_log, "fw: %s", text);
 }
 
+/* ---------------------------------------------------------------------- */
+/* USB serial of the KFF2 on a TCP port (KFF2USBPort, 0 = off): one       */
+/* connection at a time, e.g. ef3usb localhost:6464 p file.               */
+/* Real time from outside - only for transfers, not for reproducible      */
+/* tests of the C64 side.                                                 */
+
+static int kff2_usb_port = 0;
+static vice_network_socket_t *usb_listen = NULL;
+static vice_network_socket_t *usb_conn = NULL;
+
+static void usb_close(void)
+{
+    if (usb_conn != NULL) {
+        vice_network_socket_close(usb_conn);
+        usb_conn = NULL;
+    }
+    if (usb_listen != NULL) {
+        vice_network_socket_close(usb_listen);
+        usb_listen = NULL;
+    }
+}
+
+static int usb_open(void)
+{
+    vice_network_socket_address_t *ad;
+
+    if (usb_listen != NULL || kff2_usb_port <= 0) {
+        return usb_listen != NULL;
+    }
+    ad = vice_network_address_generate("127.0.0.1", (unsigned short)kff2_usb_port);
+    if (ad == NULL) {
+        return 0;
+    }
+    usb_listen = vice_network_server(ad);
+    vice_network_address_close(ad);
+    if (usb_listen == NULL) {
+        log_error(kff2hle_log, "USB: can't listen on port %d", kff2_usb_port);
+        return 0;
+    }
+    log_message(kff2hle_log, "USB: listening on 127.0.0.1:%d", kff2_usb_port);
+    return 1;
+}
+
+static int host_usb_read(uint8_t *buf, int max)
+{
+    ssize_t n;
+
+    if (!usb_open()) {
+        return 0;
+    }
+    if (usb_conn == NULL) {
+        if (vice_network_select_poll_one(usb_listen) <= 0) {
+            return 0;
+        }
+        usb_conn = vice_network_accept(usb_listen);
+        if (usb_conn == NULL) {
+            return 0;
+        }
+        log_message(kff2hle_log, "USB: connected");
+    }
+    if (vice_network_select_poll_one(usb_conn) <= 0) {
+        return 0;
+    }
+    n = vice_network_receive(usb_conn, buf, (size_t)max, 0);
+    if (n <= 0) {
+        log_message(kff2hle_log, "USB: disconnected");
+        vice_network_socket_close(usb_conn);
+        usb_conn = NULL;
+        return 0;
+    }
+    return (int)n;
+}
+
+static int host_usb_write(const uint8_t *buf, int len)
+{
+    while (usb_conn != NULL && len > 0) {
+        ssize_t n = vice_network_send(usb_conn, buf, (size_t)len, 0);
+        if (n <= 0) {
+            vice_network_socket_close(usb_conn);
+            usb_conn = NULL;
+            return -1;
+        }
+        buf += n;
+        len -= (int)n;
+    }
+    return len > 0 ? -1 : 0;
+}
+
 static kff2hle_host_t kff2_host = {
     KFF2HLE_API_VERSION,
     host_clk,
@@ -372,7 +461,9 @@ static kff2hle_host_t kff2_host = {
     host_sd_sectors,
     host_sd_read,
     host_sd_write,
-    host_log
+    host_log,
+    NULL,           /* usb_read, usb_write: set in fw_start (KFF2USBPort) */
+    NULL
 };
 
 static int fw_start(void)
@@ -388,6 +479,8 @@ static int fw_start(void)
     kff2_ram = kff2hle_ram();
     kff2_buf = kff2hle_buf();
     kff2_host.cycles_per_second = (uint32_t)machine_get_cycles_per_second();
+    kff2_host.usb_read = kff2_usb_port > 0 ? host_usb_read : NULL;
+    kff2_host.usb_write = kff2_usb_port > 0 ? host_usb_write : NULL;
     if (fw_alarm == NULL) {
         fw_alarm = alarm_new(maincpu_alarm_context, "KFF2HLE", fw_alarm_handler, NULL);
     }
@@ -869,9 +962,23 @@ static int set_sd_write(int val, void *param)
     return 0;
 }
 
+static int set_usb_port(int val, void *param)
+{
+    if (val < 0 || val > 65535) {
+        return -1;
+    }
+    if (val != kff2_usb_port) {
+        usb_close();        /* the firmware sees the port at its next start */
+    }
+    kff2_usb_port = val;
+    return 0;
+}
+
 static const resource_int_t resources_int[] = {
     { "KFF2SDWrite", 0, RES_EVENT_NO, NULL,
       &kff2_sd_write_drive, set_sd_write, NULL },
+    { "KFF2USBPort", 0, RES_EVENT_NO, NULL,
+      &kff2_usb_port, set_usb_port, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -896,6 +1003,7 @@ void kff2hle_resources_shutdown(void)
 {
     kff2hle_ui = NULL;
     fw_stop();
+    usb_close();
     kff2_sd_release();
     lib_free(kff2_launcher_file);
     kff2_launcher_file = NULL;
@@ -917,6 +1025,9 @@ static const cmdline_option_t cmdline_options[] =
     { "+kff2sdwrite", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, "KFF2SDWrite", (resource_value_t)0,
       NULL, "KFF2 (HLE): USB drive used as SD card read-only" },
+    { "-kff2usbport", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "KFF2USBPort", NULL,
+      "<Port>", "KFF2 (HLE): USB serial of the KFF2 on TCP port 127.0.0.1:<Port> (0 = off), e.g. for ef3usb" },
     CMDLINE_LIST_END
 };
 

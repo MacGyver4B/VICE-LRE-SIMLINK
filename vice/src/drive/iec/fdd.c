@@ -34,6 +34,7 @@
 #include "types.h"
 #include "fdd.h"
 #include "diskconstants.h"
+#include "cbmdos.h"
 #include "diskimage.h"
 #include "drive.h"
 #include "snapshot.h"
@@ -266,7 +267,7 @@ static void fdd_flush_raw(fd_drive_t *drv)
 {
     int i, j, s, p, step, d;
     uint8_t *data;
-    uint16_t w;
+    uint16_t w, hcrc = 0, dcrc = 0;
     disk_addr_t dadr;
 
     if (!drv->raw.dirty) {
@@ -320,38 +321,49 @@ static void fdd_flush_raw(fd_drive_t *drv)
                             continue;
                         }
                         if (w == 0xfe) {
+                            hcrc = 0xb230; /* CRC of a1 a1 a1 fe */
                             step++;
                             continue;
                         }
                         break;
                     case 3:
+                        hcrc = fdd_crc(hcrc, (uint8_t)w);
                         if (w == drv->raw.track_head / 2) {
                             step++;
                             continue;
                         }
                         break;
                     case 4:
+                        hcrc = fdd_crc(hcrc, (uint8_t)w);
                         if (w == ((drv->raw.track_head & 1) ^ drv->head_invert)) {
                             step++;
                             continue;
                         }
                         break;
                     case 5:
+                        hcrc = fdd_crc(hcrc, (uint8_t)w);
                         if (w == s + 1) {
                             step++;
                             continue;
                         }
                         break;
                     case 6:
+                        hcrc = fdd_crc(hcrc, (uint8_t)w);
                         if (w == drv->sector_size) {
                             step++;
                             continue;
                         }
                         break;
                     case 7:
+                        hcrc = fdd_crc(hcrc, (uint8_t)w);
                         step++;
                         continue;
                     case 8:
+                        hcrc = fdd_crc(hcrc, (uint8_t)w);
+                        if (hcrc) {
+                            /* ID field with CRC error: not this sector */
+                            break;
+                        }
                         step++;
                         continue;
                     case 9:
@@ -374,20 +386,30 @@ static void fdd_flush_raw(fd_drive_t *drv)
                             continue;
                         }
                         if (w == 0xfb) {
+                            dcrc = 0xe295; /* CRC of a1 a1 a1 fb */
                             step++;
                             continue;
                         }
                         break;
                     case 12:
+                        dcrc = fdd_crc(dcrc, (uint8_t)w);
                         data[d++] = (uint8_t)w;
                         if (d >= (128 << drv->sector_size)) {
                             step++;
                         }
                         continue;
                     case 13:
+                        dcrc = fdd_crc(dcrc, (uint8_t)w);
                         step++;
                         continue;
                     case 14:
+                        dcrc = fdd_crc(dcrc, (uint8_t)w);
+                        if (dcrc) {
+                            /* data field with CRC error: the sector keeps
+                               its error in the image */
+                            i = drv->raw.size * 2;
+                            break;
+                        }
 
                         dadr.sector = (unsigned int)((drv->raw.track_head
                                     ^ drv->head_invert) * drv->sectors + s);
@@ -435,7 +457,7 @@ static void fdd_flush_raw(fd_drive_t *drv)
 static void fdd_update_raw(fd_drive_t *drv)
 {
     int i, j, s, p, res;
-    uint8_t buffer[256];
+    uint8_t sbuf[128 << 3];
     uint16_t crc;
     disk_addr_t dadr;
 
@@ -472,27 +494,12 @@ static void fdd_update_raw(fd_drive_t *drv)
             }
         }
         for (s = 0; s < drv->sectors; s++) {
-            for (i = 0; i < 12; i++) { /* Sync */
-                fdd_raw_write(0x00);
-            }
-            for (i = 0; i < 3; i++) {
-                fdd_raw_write_sync(0xa1);
-            }
-            fdd_raw_write(0xfe); /* ID mark */
-            fdd_raw_write((uint8_t)(drv->track));
-            crc = fdd_crc(0xb230, (uint8_t)drv->track);
-            fdd_raw_write((uint8_t)(drv->head ^ drv->head_invert));
-            crc = fdd_crc(crc, (uint8_t)(drv->head ^ drv->head_invert));
-            fdd_raw_write((uint8_t)(s + 1));
-            crc = fdd_crc(crc, (uint8_t)(s + 1));
-            fdd_raw_write((uint8_t)(drv->sector_size));
-            crc = fdd_crc(crc, (uint8_t)drv->sector_size);
-            fdd_raw_write((uint8_t)(crc >> 8));
-            fdd_raw_write((uint8_t)crc);
-            for (i = 0; i < drv->gap2; i++) {
-                fdd_raw_write(0x4e);
-            }
-            crc = 0xe295;
+            int size = 128 << drv->sector_size;
+            int err = CBMDOS_IPE_OK;
+
+            /* read the logical sectors of this physical sector first, the
+               error info of the image decides how the sector is written */
+            memset(sbuf, 0, sizeof(sbuf));
             for (j = 0; j < (1 << drv->sector_size); j += 2) {
 #if 0
                 /* FD2000 and FD4000 drives will expect to read back a formatted
@@ -514,30 +521,76 @@ static void fdd_update_raw(fd_drive_t *drv)
                     res = disk_image_read_sector(drv->image, buffer, &dadr);
                 }
 #endif
-                res = disk_image_read_sector(drv->image, buffer, &dadr);
+                res = disk_image_read_sector(drv->image, sbuf + j * 128, &dadr);
                 if (res < 0) {
                     return;
                 }
-                if (j == 0) {
-                    for (i = 0; i < 12; i++) { /* Sync */
-                        fdd_raw_write(0x00);
-                    }
-                    for (i = 0; i < 3; i++) {
-                        fdd_raw_write_sync(0xa1);
-                    }
-                    fdd_raw_write(0xfb); /* Data mark */
-                }
-                for (i = 0; i < 256; i++) {
-                    fdd_raw_write(buffer[i]);
-                    crc = fdd_crc(crc, buffer[i]);
+                if (err == CBMDOS_IPE_OK) {
+                    err = res;
                 }
                 dadr.sector = (dadr.sector + 1) % (unsigned int)(drv->image_sectors);
                 if (!dadr.sector) {
                     dadr.track++;
                 }
             }
+
+            /* error info: 20/21 no ID field (header) at all, 22 ID field
+               without data field, 23 wrong data CRC, 27 wrong ID CRC */
+            if (err == CBMDOS_IPE_READ_ERROR_BNF
+                || err == CBMDOS_IPE_READ_ERROR_SYNC) {
+                for (i = 0; i < 12 + 3 + 7 + drv->gap2 + 12 + 3 + 1 + size + 2
+                     + drv->gap3; i++) {
+                    fdd_raw_write(0x4e);
+                }
+                continue;
+            }
+
+            for (i = 0; i < 12; i++) { /* Sync */
+                fdd_raw_write(0x00);
+            }
+            for (i = 0; i < 3; i++) {
+                fdd_raw_write_sync(0xa1);
+            }
+            fdd_raw_write(0xfe); /* ID mark */
+            fdd_raw_write((uint8_t)(drv->track));
+            crc = fdd_crc(0xb230, (uint8_t)drv->track);
+            fdd_raw_write((uint8_t)(drv->head ^ drv->head_invert));
+            crc = fdd_crc(crc, (uint8_t)(drv->head ^ drv->head_invert));
+            fdd_raw_write((uint8_t)(s + 1));
+            crc = fdd_crc(crc, (uint8_t)(s + 1));
+            fdd_raw_write((uint8_t)(drv->sector_size));
+            crc = fdd_crc(crc, (uint8_t)drv->sector_size);
+            if (err == CBMDOS_IPE_READ_ERROR_BCHK) {
+                crc ^= 0xffff;
+            }
             fdd_raw_write((uint8_t)(crc >> 8));
-            fdd_raw_write((uint8_t)(crc & 0xff));
+            fdd_raw_write((uint8_t)crc);
+            for (i = 0; i < drv->gap2; i++) {
+                fdd_raw_write(0x4e);
+            }
+            if (err == CBMDOS_IPE_READ_ERROR_DATA) {
+                for (i = 0; i < 12 + 3 + 1 + size + 2; i++) {
+                    fdd_raw_write(0x4e);
+                }
+            } else {
+                for (i = 0; i < 12; i++) { /* Sync */
+                    fdd_raw_write(0x00);
+                }
+                for (i = 0; i < 3; i++) {
+                    fdd_raw_write_sync(0xa1);
+                }
+                fdd_raw_write(0xfb); /* Data mark */
+                crc = 0xe295;
+                for (i = 0; i < size; i++) {
+                    fdd_raw_write(sbuf[i]);
+                    crc = fdd_crc(crc, sbuf[i]);
+                }
+                if (err == CBMDOS_IPE_READ_ERROR_CHK) {
+                    crc ^= 0xffff;
+                }
+                fdd_raw_write((uint8_t)(crc >> 8));
+                fdd_raw_write((uint8_t)(crc & 0xff));
+            }
             for (i = 0; i < drv->gap3; i++) {
                 fdd_raw_write(0x4e); /* GAP 3 */
             }

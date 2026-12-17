@@ -283,6 +283,7 @@ static void iecbus_cpu_write_conf1(uint8_t data, CLOCK clock)
                                     & ((uint32_t)(~iecbus.drv_data[8] ^ iecbus.cpu_bus) << 3)
                                     & 0x80));
     }
+    iecbus.drv_bus[8] &= iecbus.drv_fast[8];
     iec_update_ports();
 }
 
@@ -347,6 +348,7 @@ static void iecbus_cpu_write_conf2(uint8_t data, CLOCK clock)
                                     & 0x80));
     }
 
+    iecbus.drv_bus[9] &= iecbus.drv_fast[9];
     iec_update_ports();
 }
 
@@ -426,6 +428,9 @@ static void iecbus_cpu_write_conf3(uint8_t data, CLOCK clock)
         }
     }
 
+    for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
+        iecbus.drv_bus[8 + dnr] &= iecbus.drv_fast[8 + dnr];
+    }
     iec_update_ports();
 }
 

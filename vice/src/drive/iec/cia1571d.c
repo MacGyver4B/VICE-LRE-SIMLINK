@@ -32,6 +32,7 @@
 #include "cia.h"
 #include "ciad.h"
 #include "drivetypes.h"
+#include "iec.h"
 #include "iecdrive.h"
 #include "interrupt.h"
 #include "lib.h"
@@ -186,6 +187,16 @@ static void do_reset_cia(cia_context_t *cia_context)
 {
 }
 
+static void set_sp(cia_context_t *cia_context, CLOCK rclk, bool bit)
+{
+    iec_fast_serial_set_sp((diskunit_context_t *)(cia_context->context), rclk, bit);
+}
+
+static void set_cnt(cia_context_t *cia_context, CLOCK rclk, bool bit)
+{
+    iec_fast_serial_set_cnt((diskunit_context_t *)(cia_context->context), rclk, bit);
+}
+
 static void pulse_ciapc(cia_context_t *cia_context, CLOCK rclk)
 {
     drivecia1571_context_t *ciap;
@@ -269,6 +280,9 @@ void cia1571_init(diskunit_context_t *ctxptr)
 {
     ciacore_init(ctxptr->cia1571, ctxptr->cpu->alarm_context,
                  ctxptr->cpu->int_status);
+    /* fast serial outputs (set after ciacore_init(), which clears them) */
+    ctxptr->cia1571->set_sp = set_sp;
+    ctxptr->cia1571->set_cnt = set_cnt;
 }
 
 void cia1571_setup_context(diskunit_context_t *ctxptr)

@@ -106,6 +106,16 @@ static cmdline_option_t cmd_drive_rtc[] = {
     CMDLINE_LIST_END
 };
 
+static cmdline_option_t cmd_drive_fast_serial[] = {
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (void *)1,
+      NULL, "Run 1570/1571/1581 in step with the computer after every instruction, for exact SRQ/fast serial timing (slower)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (void *)0,
+      NULL, "Run 1570/1571/1581 in step with the computer only while it drives the fast serial bus" },
+    CMDLINE_LIST_END
+};
+
 typedef struct machine_drives_s {
     int machine;
     int drives_index;
@@ -211,6 +221,17 @@ int drive_cmdline_options_init(void)
             if (cmdline_register_options(cmd_drive_rtc) < 0) {
                 return -1;
             }
+            cmd_drive_fast_serial[0].name
+                = lib_msprintf("-drive%ifastserialsync", dnr + 8);
+            cmd_drive_fast_serial[0].resource_name
+                = lib_msprintf("Drive%iFastSerialSync", dnr + 8);
+            cmd_drive_fast_serial[1].name
+                = lib_msprintf("+drive%ifastserialsync", dnr + 8);
+            cmd_drive_fast_serial[1].resource_name
+                = lib_msprintf("Drive%iFastSerialSync", dnr + 8);
+            if (cmdline_register_options(cmd_drive_fast_serial) < 0) {
+                return -1;
+            }
         }
         if (cmdline_register_options(cmd_drive) < 0) {
             return -1;
@@ -226,6 +247,10 @@ int drive_cmdline_options_init(void)
             lib_free(cmd_drive_rtc[0].resource_name);
             lib_free(cmd_drive_rtc[1].name);
             lib_free(cmd_drive_rtc[1].resource_name);
+            lib_free(cmd_drive_fast_serial[0].name);
+            lib_free(cmd_drive_fast_serial[0].resource_name);
+            lib_free(cmd_drive_fast_serial[1].name);
+            lib_free(cmd_drive_fast_serial[1].resource_name);
         }
     }
 

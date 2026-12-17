@@ -52,4 +52,8 @@ int iec_drive_image_attach(struct disk_image_s *image, unsigned int unit, unsign
 int iec_drive_image_detach(struct disk_image_s *image, unsigned int unit, unsigned int drive);
 void iec_drive_port_default(struct diskunit_context_s *drv);
 
+void iec_fast_serial_set_dir(struct diskunit_context_s *drv, CLOCK dclk, int output);
+void iec_fast_serial_set_sp(struct diskunit_context_s *drv, CLOCK dclk, int bit);
+void iec_fast_serial_set_cnt(struct diskunit_context_s *drv, CLOCK dclk, int bit);
+
 #endif

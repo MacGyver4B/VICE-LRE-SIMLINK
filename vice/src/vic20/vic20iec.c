@@ -249,6 +249,10 @@ void iec_fast_drive_direction(int direction, unsigned int dnr)
 {
 }
 
+void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk)
+{
+}
+
 iecbus_t *iecbus_drive_port(void)
 {
     return NULL;

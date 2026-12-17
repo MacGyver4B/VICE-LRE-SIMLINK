@@ -125,6 +125,12 @@ void iec_drive_reset(struct diskunit_context_s *drv)
         we keep the setup of it in separate functions */
         cmdhd_reset(drv->cmdhd);
     }
+
+    /* CIA and FSDIR are reset: fast serial outputs released */
+    drv->fast_ser_dir = 0;
+    drv->fast_ser_sp_low = 0;
+    drv->fast_ser_cnt_low = 0;
+    iec_fast_serial_set_dir(drv, *drv->clk_ptr, 0);
 }
 
 void iec_drive_mem_init(struct diskunit_context_s *drv, unsigned int type)
@@ -323,5 +329,78 @@ void iec_drive_port_default(struct diskunit_context_s *drv)
     if (drive_iecbus != NULL) {
         drive_iecbus->drv_bus[drv->mynumber + 8] = 0xff;
         drive_iecbus->drv_data[drv->mynumber + 8] = 0xff;
+        drive_iecbus->drv_fast[drv->mynumber + 8] = 0xff;
     }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Fast serial bus of the 1570/1571/1581
+
+   FSDIR (1581: CIA PB5, 1570/1571: VIA1 PA1) enables a 74LS241 that drives
+   the CIA's SP onto DATA and its CNT onto SRQ through 7407 open collector
+   drivers, both not inverted (1581 schematic; the 1571 uses the same
+   pattern). With FSDIR input, the buffer passes SRQ and DATA to CNT and SP
+   instead, which the burst mod code does. */
+
+static void iec_fast_serial_update(diskunit_context_t *drv, CLOCK dclk)
+{
+    iecbus_t *bus = iecbus_drive_port();
+    int data_low = drv->fast_ser_dir && drv->fast_ser_sp_low;
+    int srq_low = drv->fast_ser_dir && drv->fast_ser_cnt_low;
+
+    if (bus != NULL) {
+        unsigned int u = drv->mynumber + 8;
+        uint8_t mask = data_low ? 0x7f : 0xff;
+
+        if (bus->drv_fast[u] != mask) {
+            uint8_t data = bus->drv_data[u];
+            unsigned int unit;
+
+            bus->drv_fast[u] = mask;
+            if (drv->type == DRIVE_TYPE_1581) {
+                bus->drv_bus[u] = (uint8_t)(((data << 3) & 0x40)
+                                            | ((data << 6)
+                                               & ((data | bus->cpu_bus) << 3)
+                                               & 0x80));
+            } else {
+                bus->drv_bus[u] = (uint8_t)(((data << 3) & 0x40)
+                                            | ((data << 6)
+                                               & ((uint32_t)(~data ^ bus->cpu_bus) << 3)
+                                               & 0x80));
+            }
+            bus->drv_bus[u] &= mask;
+
+            bus->cpu_port = bus->cpu_bus;
+            for (unit = 4; unit < 8 + NUM_DISK_UNITS; unit++) {
+                bus->cpu_port &= bus->drv_bus[unit];
+            }
+            bus->drv_port = (uint8_t)(((bus->cpu_port >> 4) & 0x4)
+                                      | (bus->cpu_port >> 7)
+                                      | ((bus->cpu_bus << 3) & 0x80));
+        }
+    }
+
+    if (srq_low != drv->fast_ser_srq_low) {
+        drv->fast_ser_srq_low = srq_low;
+        iec_fast_drive_srq(!srq_low, drv->mynumber,
+                           drive_event_main_clock_at(drv, dclk));
+    }
+}
+
+void iec_fast_serial_set_dir(diskunit_context_t *drv, CLOCK dclk, int output)
+{
+    drv->fast_ser_dir = output ? 1 : 0;
+    iec_fast_serial_update(drv, dclk);
+}
+
+void iec_fast_serial_set_sp(diskunit_context_t *drv, CLOCK dclk, int bit)
+{
+    drv->fast_ser_sp_low = bit ? 0 : 1;
+    iec_fast_serial_update(drv, dclk);
+}
+
+void iec_fast_serial_set_cnt(diskunit_context_t *drv, CLOCK dclk, int bit)
+{
+    drv->fast_ser_cnt_low = bit ? 0 : 1;
+    iec_fast_serial_update(drv, dclk);
 }

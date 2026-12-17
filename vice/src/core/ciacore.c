@@ -1031,6 +1031,10 @@ static void ciacore_store_internal(cia_context_t *cia_context, uint16_t addr, ui
                     }
                     /* TODO: timers driven by positive CNT edge */
                 }
+                /* SP is released (input) or starts high (output) */
+                if (cia_context->set_sp) {
+                    (cia_context->set_sp)(cia_context, rclk, true);
+                }
             }
 
             ciat_set_ctrl(cia_context->ta, rclk, byte);
@@ -1591,14 +1595,13 @@ static void ciacore_inttb_entry(CLOCK offset, void *data)
  * (which is cheating).
  */
 
-static void ciacore_async_interrupt(cia_context_t *cia_context, int flag)
+static void ciacore_async_interrupt_clk(cia_context_t *cia_context, int flag,
+                                       CLOCK rclk)
 {
     /*
      * This is for when an external signal has come in,
      * which doesn't synchronize with our internal activities.
      */
-    CLOCK rclk = *(cia_context->clk_ptr);
-
     cia_set_irq_flag(cia_context, rclk, flag);
 
     /*
@@ -1621,10 +1624,34 @@ static void ciacore_async_interrupt(cia_context_t *cia_context, int flag)
     }
 }
 
+static void ciacore_async_interrupt(cia_context_t *cia_context, int flag)
+{
+    ciacore_async_interrupt_clk(cia_context, flag, *(cia_context->clk_ptr));
+}
+
 void ciacore_set_flag(cia_context_t *cia_context)
 {
     DBG(("ciacore_set_flag"));
     ciacore_async_interrupt(cia_context, CIA_IM_FLG);
+}
+
+/*
+ * Set FLAG for an edge at an earlier clock, e.g. one that a drive CPU found
+ * while catching up. The clock is clamped to the range the interrupt logic
+ * can still take: not before what it has already processed, not after now.
+ */
+void ciacore_set_flag_clk(cia_context_t *cia_context, CLOCK clk)
+{
+    CLOCK now = *(cia_context->clk_ptr);
+
+    DBG(("ciacore_set_flag_clk"));
+    if (clk > now) {
+        clk = now;
+    }
+    if (clk < cia_context->ifr_clock) {
+        clk = cia_context->ifr_clock;
+    }
+    ciacore_async_interrupt_clk(cia_context, CIA_IM_FLG, clk);
 }
 
 /*

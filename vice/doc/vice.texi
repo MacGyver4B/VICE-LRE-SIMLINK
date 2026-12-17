@@ -7033,6 +7033,20 @@ values are @code{1541} [all emulators except xcbm2, xcbm5x0, xpet and vsid],
 @itemx Drive11RTCSave
 Integer specifying whether the RTC data of drive 8 to 11 should be saved when changed or not (drive type 2000/4000/4844 only).
 
+@vindex Drive8FastSerialSync
+@vindex Drive9FastSerialSync
+@vindex Drive10FastSerialSync
+@vindex Drive11FastSerialSync
+@item Drive8FastSerialSync
+@itemx Drive9FastSerialSync
+@itemx Drive10FastSerialSync
+@itemx Drive11FastSerialSync
+Boolean specifying whether drive 8 to 11 is run in step with the computer
+after every instruction (drive type 1570/1571/1581 only). Without it this is
+done only while the drive drives the fast serial bus (SRQ and DATA), which is
+enough unless the drive switches to fast serial output without any bus access
+of the computer. Slower.
+
 @vindex Drive8ParallelCable
 @vindex Drive9ParallelCable
 @vindex Drive10ParallelCable
@@ -7378,6 +7392,19 @@ Enable/disable the saving of the RTC data for drive 8 to 11 when changed
 (@code{Drive8RTCSave=1}, @code{Drive8RTCSave=0}, @code{Drive9RTCSave=1},
 @code{Drive9RTCSave=0}, @code{Drive10RTCSave=1}, @code{Drive10RTCSave=0},
 @code{Drive11RTCSave=1}, @code{Drive11RTCSave=0}).
+
+@findex -drive8fastserialsync, +drive8fastserialsync
+@findex -drive9fastserialsync, +drive9fastserialsync
+@findex -drive10fastserialsync, +drive10fastserialsync
+@findex -drive11fastserialsync, +drive11fastserialsync
+@item -drive8fastserialsync, +drive8fastserialsync
+@itemx -drive9fastserialsync, +drive9fastserialsync
+@itemx -drive10fastserialsync, +drive10fastserialsync
+@itemx -drive11fastserialsync, +drive11fastserialsync
+Enable/disable running drive 8 to 11 in step with the computer after every
+instruction, for exact SRQ and fast serial timing (drive type 1570/1571/1581
+only)
+(@code{Drive8FastSerialSync=1}, @code{Drive8FastSerialSync=0}, ...).
 
 @findex -parallel8
 @findex -parallel9

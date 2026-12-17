@@ -211,6 +211,7 @@ void ciacore_set_flag(struct cia_context_s *cia_context);
 void ciacore_set_flag_clk(struct cia_context_s *cia_context, CLOCK clk);
 void ciacore_set_sdr(struct cia_context_s *cia_context, uint8_t data);
 void ciacore_set_cnt(struct cia_context_s *cia_context, bool data);
+void ciacore_set_cnt_clk(struct cia_context_s *cia_context, bool data, CLOCK clk);
 void ciacore_set_sp(struct cia_context_s *cia_context, bool data);
 
 int ciacore_snapshot_write_module(struct cia_context_s *cia_context, struct snapshot_s *s);

@@ -27,6 +27,7 @@
 #include "vice.h"
 
 #include "c128fastiec.h"
+#include "c64fastiec.h"
 #include "c64.h"
 #include "cia.h"
 #include "via.h"
@@ -100,6 +101,16 @@ void iec_fast_drive_direction(int direction, unsigned int dnr)
 {
     /* 0: input */
     fast_drive_direction[dnr] = direction;
+}
+
+/* C64 burst mod hooks of the shared CIA 2 code: not on the C128, which has
+   its own fast serial port on CIA 1 */
+void c64fastiec_cia_set_cnt(cia_context_t *cia_context, CLOCK rclk, bool bit)
+{
+}
+
+void c64fastiec_cia_set_sp(cia_context_t *cia_context, CLOCK rclk, bool bit)
+{
 }
 
 void iec_fast_drive_srq(int level, unsigned int dnr, CLOCK clk)

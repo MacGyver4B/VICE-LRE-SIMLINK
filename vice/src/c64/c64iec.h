@@ -37,5 +37,6 @@ void c64iec_enable(int val);
 extern int c64iec_active;
 
 int c64iec_get_active_state(void);
+void c64iec_set_fast_data(int low);
 
 #endif

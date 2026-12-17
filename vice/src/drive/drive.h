@@ -439,6 +439,9 @@ void drive_reset(void);
 void drive_cpu_resync_main_clk(void);
 void drive_shutdown(void);
 void drive_cpu_execute_one(struct diskunit_context_s *drv, CLOCK clk_value);
+/* main CPU clock of the current / of an earlier drive clock */
+CLOCK drive_event_main_clock(struct diskunit_context_s *unit);
+CLOCK drive_event_main_clock_at(struct diskunit_context_s *unit, CLOCK dclk);
 void drive_cpu_execute_all(CLOCK clk_value);
 void drive_cpu_set_overflow(struct diskunit_context_s *drv);
 void drive_vsync_hook(void);

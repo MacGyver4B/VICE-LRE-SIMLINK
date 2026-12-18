@@ -395,7 +395,9 @@ const command_t command_list[] = {
 #endif
       "`d64' (both VC1541/2031), `g64' (VC1541/2031,\n"
       "but in GCR coding), `d67' (2040 DOS1), `d71' (VC1571), `g71' (VC1571,\n"
-      "but in GCR coding), `d81' (VC1581), `d80' (CBM8050) or `d82' (CBM8250).\n"
+      "but in GCR coding), `d81' (VC1581), `d80' (CBM8050), `d82' (CBM8250),\n"
+      "`d83' (CBM8280), `d90' (D9090), `d60' (D9060), `d61'/`d62'\n"
+      "(8061/8062) or `d70' (8070 hard disk).\n"
       "Otherwise, format the disk in the current unit, if any.",
       1, 4,
       format_cmd },
@@ -869,6 +871,10 @@ static const char *image_format_name(unsigned int type)
             return "8250";
         case VDRIVE_IMAGE_FORMAT_2040:
             return "2040";
+        case VDRIVE_IMAGE_FORMAT_8280:
+            return "8280";
+        case VDRIVE_IMAGE_FORMAT_HD:
+            return "HD-DOS";
         case VDRIVE_IMAGE_FORMAT_NP:
             return "Native Partition";
         default:
@@ -3291,6 +3297,18 @@ static int format_cmd(int nargs, char **args)
                 disk_type = DISK_IMAGE_TYPE_D4M;
             } else if (strcmp(args[2], "d90") == 0) {
                 disk_type = DISK_IMAGE_TYPE_D90;
+            } else if (strcmp(args[2], "d83") == 0) {
+                /* 8280 image (.d83) */
+                disk_type = DISK_IMAGE_TYPE_D8280;
+            } else if (strcmp(args[2], "d60") == 0) {
+                /* D9060 image (.d60) */
+                disk_type = DISK_IMAGE_TYPE_D60;
+            } else if (strcmp(args[2], "d61") == 0) {
+                disk_type = DISK_IMAGE_TYPE_D61;
+            } else if (strcmp(args[2], "d62") == 0) {
+                disk_type = DISK_IMAGE_TYPE_D62;
+            } else if (strcmp(args[2], "d70") == 0) {
+                disk_type = DISK_IMAGE_TYPE_D70;
             } else {
                 return FD_BADVAL;
             }

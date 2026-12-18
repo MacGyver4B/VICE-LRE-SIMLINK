@@ -164,6 +164,59 @@
 #define DIR_TRACK_8250         DIR_TRACK_8050
 #define DIR_SECTOR_8250        DIR_SECTOR_8050
 
+/* CBM 8280: tracks 0-76, two sides, sectors 1-26 per side.  The sector byte
+   carries the side in bits 5-7 and the sector in bits 0-4, also in all links
+   on disk.  Track 0 holds the parameter block (0/1) and the bad sector list
+   (0/2); directory, header and BAM are located through the parameter block. */
+#define NUM_TRACKS_8280        76       /* highest track, track 0 exists */
+#define NUM_SIDES_8280         2
+#define NUM_SECTORS_8280       26       /* sectors 1-26 per side */
+#define NUM_BLOCKS_8280        4004
+#define PARAM_TRACK_8280       0
+#define PARAM_SECTOR_8280      1
+#define BSL_SECTOR_8280        2
+#define DIR_TRACK_8280         38
+#define DIR_SECTOR_8280        10
+#define HDR_SECTOR_8280        20
+#define BAM_TRACK_8280         1
+#define BAM_SECTOR_8280        1
+#define BAM_TRACKS_8280        25       /* tracks per BAM block */
+#define HDR_NAME_8280          6
+#define HDR_ID_8280            24
+
+/* HD-DOS (8061/8062 floppy, 8070 hard disk).  The sector byte carries the
+   head in bits 6-7 and the sector (from 0) in bits 0-5.  Links are stored
+   as sector, track; a chain ends with sector $FF.  Only the volume label is
+   at a fixed place (0/1); it points to directory, BAM chain and bad sector
+   list. */
+#define HD_VOL_TRACK           0
+#define HD_VOL_SECTOR          1
+#define HD_VOL_TYPE            2        /* special sector type, 1 = volume label */
+#define HD_VOL_NAME            3        /* 16 bytes */
+#define HD_VOL_ID              19       /* 2 bytes, user volume id */
+#define HD_VOL_DOSID           21       /* 1 byte, DOS volume id (ASCII) */
+#define HD_VOL_DIR             22       /* first directory sector (S, T) */
+#define HD_VOL_BAM             24       /* first BAM (S, T) */
+#define HD_VOL_BSL             26       /* first bad sector list (S, T) */
+#define HD_VOL_FLAG            28       /* bit 0: validate in progress */
+#define HD_VOL_OPTIONS         29       /* bits 0-2: number of surfaces */
+#define HD_BAM_TYPE            2        /* BAM number, 2..n */
+#define HD_BAM_NEXT            3        /* next BAM (S, T), sector $FF = end */
+#define HD_BAM_ZONE            5        /* BAM index, bit 7 = modified */
+#define HD_BAM_CYL             6        /* first cylinder */
+#define HD_BAM_LCYL            7        /* last cylinder */
+#define HD_BAM_NSEC            8        /* bits per surface and cylinder */
+#define HD_BAM_NBI             9        /* unused bits */
+#define HD_BAM_NBY             10       /* unused bytes */
+#define HD_BAM_LRC             11       /* 16 bit sum of bytes 13-255 */
+#define HD_BAM_BIT1            13       /* first bitmap byte, bit 7 = sector 0 */
+#define HD_BSL_TYPE            2        /* $40 + n */
+#define HD_BSL_NEXT            3        /* next BSL (S, T) */
+#define HD_BSL_FIRST           6        /* bad sector addresses (S, T) up to sector $FF */
+#define HD_FLOPPY_TRACKS       77
+#define HD_DISK_CYLINDERS      256
+#define HD_DISK_SECTORS        32
+
 #define MAX_TRACKS_9000        152      /* for now */
 #define BAM_NAME_9000          6
 #define BAM_ID_9000            24

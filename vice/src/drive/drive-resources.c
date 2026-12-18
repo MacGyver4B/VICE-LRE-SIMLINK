@@ -202,6 +202,9 @@ static int drive_resources_type(int val, void *param)
         case DRIVE_TYPE_8050:
         case DRIVE_TYPE_8250:
         case DRIVE_TYPE_9000:
+        case DRIVE_TYPE_8280:
+        case DRIVE_TYPE_8062:
+        case DRIVE_TYPE_8070:
             current = unit->type;
             /* make sure the switch is successful before moving on */
             if (drive_set_disk_drive_type(type, diskunit_context[dnr]) < 0) {
@@ -230,7 +233,7 @@ static int drive_resources_type(int val, void *param)
                     || (type == DRIVE_TYPE_8050)
                     || (type == DRIVE_TYPE_8250)) {
                     drive->current_half_track = 2 * 38;
-                } else if (type == DRIVE_TYPE_9000) {
+                } else if (type == DRIVE_TYPE_9000 || type == DRIVE_TYPE_8280) {
                     drive->current_half_track = 2 * 76;
                 }
             }

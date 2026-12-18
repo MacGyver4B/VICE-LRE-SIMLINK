@@ -80,7 +80,10 @@ static int vdrive_dir_get_interleave(unsigned int type)
         case VDRIVE_IMAGE_FORMAT_8050:
         case VDRIVE_IMAGE_FORMAT_8250:
         case VDRIVE_IMAGE_FORMAT_9000:
+        case VDRIVE_IMAGE_FORMAT_8280:
             return 3;
+        case VDRIVE_IMAGE_FORMAT_HD:
+            return 1;
         case VDRIVE_IMAGE_FORMAT_1581:
         case VDRIVE_IMAGE_FORMAT_NP:
             return 1;
@@ -114,8 +117,11 @@ static unsigned int vdrive_dir_name_match(uint8_t *slot, uint8_t *nslot, int len
 void vdrive_dir_free_chain(vdrive_t *vdrive, int t, int s)
 {
     uint8_t buf[256];
+    unsigned int nt, ns;
+    int more = (t != (int)vdrive_no_track(vdrive))
+               && (t != 0 || vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD);
 
-    while (t) {
+    while (more) {
         /* Check for illegal track or sector.  */
         if (disk_image_check_sector(vdrive->image, t, s) < 0) {
             break;
@@ -129,8 +135,9 @@ void vdrive_dir_free_chain(vdrive_t *vdrive, int t, int s)
         /* FIXME: This seems to be redundant.  AB19981124  */
         vdrive_bam_free_sector(vdrive, t, s);
         vdrive_read_sector(vdrive, buf, t, s);
-        t = (int)buf[0];
-        s = (int)buf[1];
+        more = vdrive_link_get(vdrive, buf, &nt, &ns);
+        t = (int)nt;
+        s = (int)ns;
     }
 }
 
@@ -144,8 +151,7 @@ static uint8_t *find_next_directory_sector(vdrive_dir_context_t *dir,
     vdrive_t *vdrive = dir->vdrive;
 
     if (vdrive_bam_allocate_sector(vdrive, track, sector)) {
-        dir->buffer[0] = track;
-        dir->buffer[1] = sector;
+        vdrive_link_set(vdrive, dir->buffer, track, sector);
         vdrive_write_sector(vdrive, dir->buffer, dir->track, dir->sector);
 #ifdef DEBUG_DRIVE
         log_debug(LOG_DEFAULT, "Found (%u %u) TR = %u SE = %u.",
@@ -153,7 +159,7 @@ static uint8_t *find_next_directory_sector(vdrive_dir_context_t *dir,
 #endif
         dir->slot = 0;
         memset(dir->buffer, 0, 256);
-        dir->buffer[1] = 0xff;
+        vdrive_link_set_end(vdrive, dir->buffer, 0xff);
         dir->track = track;
         dir->sector = sector;
         return dir->buffer;
@@ -193,11 +199,16 @@ void vdrive_dir_remove_slot(vdrive_dir_context_t *dir)
 
     vdrive_dir_free_chain(vdrive, t, s);
 
-    /* Free side sectors.  */
+    /* Free side sectors.  On HD-DOS only relative files have them; 0/0 is
+       a valid data block there, not "none". */
     t = (int) dir->buffer[dir->slot * 32 + SLOT_SIDE_TRACK];
     s = (int) dir->buffer[dir->slot * 32 + SLOT_SIDE_SECTOR];
 
-    vdrive_rel_scratch(vdrive, t, s);
+    if ((vdrive->image_format != VDRIVE_IMAGE_FORMAT_HD
+         && vdrive->image_format != VDRIVE_IMAGE_FORMAT_8280)
+        || (dir->buffer[dir->slot * 32 + SLOT_TYPE_OFFSET] & 0x07) == CBMDOS_FT_REL) {
+        vdrive_rel_scratch(vdrive, t, s);
+    }
 
     /* Update bam */
     vdrive_bam_write_bam(vdrive);
@@ -239,8 +250,7 @@ void vdrive_dir_find_first_slot(vdrive_t *vdrive, const uint8_t *name,
 
     /* old drives may have needed this, but NP's keep their info correct */
     if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_NP) {
-        dir->buffer[0] = vdrive->Dir_Track;
-        dir->buffer[1] = vdrive->Dir_Sector;
+        vdrive_link_set(vdrive, dir->buffer, vdrive->Dir_Track, vdrive->Dir_Sector);
     }
 #ifdef DEBUG_DRIVE
     log_debug(LOG_DEFAULT, "DIR: vdrive_dir_find_first_slot (curr t:%u/s:%u dir t:%u/s:%u)",
@@ -291,7 +301,7 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
             int status;
 
             /* end of current directory? */
-            if (dir->buffer[0] == 0) {
+            if (vdrive_link_is_end(vdrive, dir->buffer)) {
                 break;
             }
 
@@ -302,8 +312,7 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
             }
 
             dir->slot = 0;
-            dir->track = (unsigned int)dir->buffer[0];
-            dir->sector = (unsigned int)dir->buffer[1];
+            vdrive_link_get(vdrive, dir->buffer, &dir->track, &dir->sector);
 
             status = vdrive_read_sector(vdrive, dir->buffer, dir->track, dir->sector);
             if (status != 0) {
@@ -334,14 +343,27 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
     /*
      * If length < 0, create new directory-entry if possible
      */
+    if (dir->find_length < 0 && vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+        /* HD-DOS: a new directory sector comes from the primary allocation
+           ($NXTDS), anywhere on the disk */
+        unsigned int nt = 0, ns = 0;
+
+        if (vdrive_bam_alloc_first_free_sector(vdrive, &nt, &ns) < 0) {
+            return NULL;
+        }
+        /* find_next_directory_sector allocates it again */
+        vdrive_bam_free_sector(vdrive, nt, ns);
+        return find_next_directory_sector(dir, nt, ns);
+    }
     if (dir->find_length < 0) {
         int i, h, h2;
-        unsigned int sector, max_sector, max_sector_all;
+        unsigned int sector, max_sector, max_sector_all, stride;
 
         max_sector = vdrive_get_max_sectors_per_head(vdrive, dir->track);
         max_sector_all = vdrive_get_max_sectors(vdrive, dir->track);
-        h = (dir->sector / max_sector) * max_sector;
-        sector = dir->sector % max_sector;
+        stride = vdrive_get_sector_stride(vdrive, dir->track);
+        h = (dir->sector / stride) * stride;
+        sector = dir->sector % stride;
         sector += vdrive_dir_get_interleave(vdrive->image_format);
         if (sector >= max_sector) {
             sector -= max_sector;
@@ -350,7 +372,7 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
             }
         }
         /* go through all groups, 1 round for most CBM drives */
-        for (h2 = 0; h2 < max_sector_all; h2 += max_sector) {
+        for (h2 = 0; h2 < max_sector_all; h2 += stride) {
             for (i = 0; i < max_sector; i++) {
                 dirbuf = find_next_directory_sector(dir, dir->track, sector + h);
                 if (dirbuf != NULL) {
@@ -363,14 +385,15 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
             }
             /* for D9090/60 only move on to next track if we scanned all
                 the sector groups */
-            h += max_sector;
+            h += stride;
             if (h >= max_sector_all) {
                 h = 0;
             }
         }
         /* D9090/60 and NP can go beyond the directory track and use any space */
         if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_NP ||
-            vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+            vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000 ||
+            vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
             /* restore inputs */
             t = dir->track;
             sector = dir->sector;
@@ -392,8 +415,9 @@ uint8_t *vdrive_dir_find_next_slot(vdrive_dir_context_t *dir)
     return NULL;
 
 newnpsec:
-    /* D9090/60 don't support subdirs */
-    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000) {
+    /* D9090/60 and 8280 don't support subdirs */
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_9000
+        || vdrive->image_format == VDRIVE_IMAGE_FORMAT_8280) {
         return dirbuf;
     }
 
@@ -665,8 +689,7 @@ int vdrive_dir_first_directory(vdrive_t *vdrive,
 
         /* old drives may have needed this, but NP's keep their info correct */
         if (vdrive->image_format != VDRIVE_IMAGE_FORMAT_NP) {
-            p->dir.buffer[0] = vdrive->Dir_Track;
-            p->dir.buffer[1] = vdrive->Dir_Sector;
+            vdrive_link_set(vdrive, p->dir.buffer, vdrive->Dir_Track, vdrive->Dir_Sector);
         }
 
         /* no start address here */
@@ -686,11 +709,22 @@ int vdrive_dir_first_directory(vdrive_t *vdrive,
     memcpy(l, &p->dir.buffer[vdrive->bam_name], 16);
     vdrive_dir_no_a0_pads(l, 16);
     l += 16;
-    *l++ = '"';
-    *l++ = ' ';
-    memcpy(l, &p->dir.buffer[vdrive->bam_id], 5);
-    vdrive_dir_no_a0_pads(l, 5);
-    l += 5;
+    if (vdrive->image_format == VDRIVE_IMAGE_FORMAT_HD) {
+        /* HD-DOS (NEWDIR): 16 name characters and a blank inside the
+           quotes, then ID and DOS version without a trailing blank */
+        *l++ = ' ';
+        *l++ = '"';
+        *l++ = ' ';
+        vdrive_get_header_id(vdrive, p->dir.buffer, l);
+        vdrive_dir_no_a0_pads(l, 4);
+        l += 4;
+    } else {
+        *l++ = '"';
+        *l++ = ' ';
+        vdrive_get_header_id(vdrive, p->dir.buffer, l);
+        vdrive_dir_no_a0_pads(l, 5);
+        l += 5;
+    }
     /* add in extra two spaces lost to the starting address on the subsequent
         headers */
     if (p->small) {
@@ -737,7 +771,13 @@ int vdrive_dir_next_directory(vdrive_t *vdrive, bufferinfo_t *b)
             if (blocks < 100) {
                 l++;
             }
-            l++;
+            /* DOS 3.0 (8280) and HD-DOS put no space after four digits
+               (checked with the real ROMs) */
+            if (blocks < 1000
+                || (vdrive->image_format != VDRIVE_IMAGE_FORMAT_8280
+                    && vdrive->image_format != VDRIVE_IMAGE_FORMAT_HD)) {
+                l++;
+            }
 
             *l++ = '"';
 

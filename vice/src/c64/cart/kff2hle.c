@@ -806,8 +806,11 @@ void kff2hle_reset(void)
 
 /* Every machine reset, plugged or not (the KFF2 keeps running): the main
    clock restarted, so the alarm is set again; the firmware sees the reset. */
+static void kff2_press_reset(void);
+
 void kff2hle_machine_reset(void)
 {
+    kff2_press_reset();
     if (!fw_started || fw_finished) {
         return;
     }
@@ -962,6 +965,60 @@ static int set_sd_write(int val, void *param)
     return 0;
 }
 
+/* Buttons without the UI (headless, test scripts) - KFF2Press = mask of
+   KFF2HLE_BTN_* presses the buttons; they are released by themselves after
+   ~0.2 s of emulated time.  From the monitor:
+   resourceset "KFF2Press" "1" (menu), "2" (special), "4" (reset). */
+#define KFF2_PRESS_CYCLES 200000
+static int kff2_press = 0;
+static alarm_t *press_alarm = NULL;
+
+static void press_alarm_handler(CLOCK offset, void *data)
+{
+    unsigned int b;
+
+    alarm_unset(press_alarm);
+    for (b = KFF2HLE_BTN_MENU; b <= KFF2HLE_BTN_RESET; b <<= 1) {
+        if (kff2_press & b) {
+            kff2hle_button(b, 0);
+        }
+    }
+    kff2_press = 0;
+}
+
+/* A machine reset restarts the main clock - the release alarm would come far
+   too late.  The buttons are released at the reset (a menu or reset button
+   press ends there anyway). */
+static void kff2_press_reset(void)
+{
+    if (kff2_press != 0) {
+        press_alarm_handler(0, NULL);
+    }
+}
+
+static int set_press(int val, void *param)
+{
+    unsigned int b;
+
+    if (val < 0 || val > (KFF2HLE_BTN_MENU | KFF2HLE_BTN_SPECIAL | KFF2HLE_BTN_RESET)) {
+        return -1;
+    }
+    if (val == 0) {
+        return 0;               /* (released by the alarm) */
+    }
+    if (press_alarm == NULL) {
+        press_alarm = alarm_new(maincpu_alarm_context, "KFF2Press", press_alarm_handler, NULL);
+    }
+    kff2_press |= val;
+    for (b = KFF2HLE_BTN_MENU; b <= KFF2HLE_BTN_RESET; b <<= 1) {
+        if (val & b) {
+            kff2hle_button(b, 1);
+        }
+    }
+    alarm_set(press_alarm, maincpu_clk + KFF2_PRESS_CYCLES);
+    return 0;
+}
+
 static int set_usb_port(int val, void *param)
 {
     if (val < 0 || val > 65535) {
@@ -979,6 +1036,8 @@ static const resource_int_t resources_int[] = {
       &kff2_sd_write_drive, set_sd_write, NULL },
     { "KFF2USBPort", 0, RES_EVENT_NO, NULL,
       &kff2_usb_port, set_usb_port, NULL },
+    { "KFF2Press", 0, RES_EVENT_NO, NULL,
+      &kff2_press, set_press, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1028,6 +1087,9 @@ static const cmdline_option_t cmdline_options[] =
     { "-kff2usbport", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "KFF2USBPort", NULL,
       "<Port>", "KFF2 (HLE): USB serial of the KFF2 on TCP port 127.0.0.1:<Port> (0 = off), e.g. for ef3usb" },
+    { "-kff2press", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "KFF2Press", NULL,
+      "<Mask>", "KFF2 (HLE): press buttons for ~0.2 s (1 = menu, 2 = special, 4 = reset), e.g. from the monitor with resourceset" },
     CMDLINE_LIST_END
 };
 

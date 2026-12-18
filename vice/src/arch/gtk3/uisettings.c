@@ -105,6 +105,7 @@
 #include "settings_hotkeys.h"
 #include "settings_hvsc.h"
 #include "settings_ide64.h"
+#include "settings_kff2.h"
 #include "settings_ieee488.h"
 #include "settings_ieeesimlink.h"
 #include "settings_ieeeflash64.h"
@@ -377,6 +378,9 @@ static ui_settings_tree_node_t c64_cartridges[] = {
     { CARTRIDGE_NAME_IDE64,
       "ide64",
       settings_ide64_widget_create, NULL },
+    { CARTRIDGE_NAME_KFF2HLE,
+      "kff2",
+      settings_kff2_widget_create, NULL },
     { CARTRIDGE_NAME_IEEE488,
       "ieee-488",
       settings_ieee488_widget_create, NULL },
@@ -522,6 +526,9 @@ static ui_settings_tree_node_t scpu64_cartridges[] = {
     { CARTRIDGE_NAME_IDE64,
       "ide64",
       settings_ide64_widget_create, NULL },
+    { CARTRIDGE_NAME_KFF2HLE,
+      "kff2",
+      settings_kff2_widget_create, NULL },
     { CARTRIDGE_NAME_IEEE488,
       "ieee-488",
       settings_ieee488_widget_create, NULL },
@@ -655,6 +662,9 @@ static ui_settings_tree_node_t c128_cartridges[] = {
     { CARTRIDGE_NAME_IDE64,
       "ide64",
       settings_ide64_widget_create, NULL },
+    { CARTRIDGE_NAME_KFF2HLE,
+      "kff2",
+      settings_kff2_widget_create, NULL },
     { CARTRIDGE_NAME_LT_KERNAL,
       "ltkernal",
       settings_ltkernal_widget_create, NULL },

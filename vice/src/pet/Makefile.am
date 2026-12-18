@@ -55,6 +55,8 @@ libpet_a_SOURCES = \
 	petcpu.c \
 	petdatasette.c \
 	petdrive.c \
+	pethrt.c \
+	pethrt.h \
 	petdww.c \
 	petdww.h \
 	pethre.c \

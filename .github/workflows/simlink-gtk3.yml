@@ -1,12 +1,55 @@
-name: simlink - Windows GTK3 build
+name: VICE all-in-one - Windows GTK3 build
+# Gemeinsamer Windows-Build fuer all-in-one (Debug) und all-in-one.release.
+# Wird von docufolder/vice/all-in-one.sh als .github/workflows/simlink-gtk3.yml
+# in den Branch gelegt (unter diesem Namen bei GitHub bereits bekannt).
+# KFF2-Firmware-Bibliothek nur, wenn src/c64/cart/kff2hle.c vorhanden ist;
+# simlink-Testwerkzeuge nur, wenn src/simlink/simlink.c vorhanden ist.
 on:
-  # nur von Hand starten (Actions -> Run workflow)
+  # nur von Hand starten (Actions -> Run workflow), nach Freigabe
   workflow_dispatch:
 
 jobs:
+  # KFF2-Launcher (C64-Code) unter Linux mit cc65 aus Ubuntu bauen; cc65 aus
+  # den Quellen stuerzt unter MSYS2 ab (Run 48265917571)
+  kff2-launcher:
+    name: KFF2 launcher (cc65, only if KFF2 is in the branch)
+    runs-on: ubuntu-24.04   # fest: ubuntu-latest (26.04) hat ein kaputtes MS-apt-Verzeichnis (11.12.)
+    outputs:
+      kff2: ${{ steps.detect.outputs.kff2 }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      - name: Detect KFF2
+        id: detect
+        run: |
+          if [ -f vice/src/c64/cart/kff2hle.c ]; then echo "kff2=yes" >> $GITHUB_OUTPUT; else echo "kff2=no" >> $GITHUB_OUTPUT; fi
+
+      - name: Build launcher
+        if: steps.detect.outputs.kff2 == 'yes'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q cc65
+          cl65 --version
+          git clone -q https://github.com/MacGyver4B/KungFuFlash2 ../kff2
+          git -C ../kff2 checkout -q "$(cat .github/kff2hle/ref)"
+          git -C ../kff2 log --oneline -1
+          make -C ../kff2/3rd_party/libef3usb -s
+          make -C ../kff2/launcher -s version=2.HLE
+          mkdir -p kff2-launcher
+          cp ../kff2/launcher/build/KungFuLauncher_v2.HLE.bin kff2-launcher/
+          ls -l kff2-launcher
+
+      - name: Upload launcher
+        if: steps.detect.outputs.kff2 == 'yes'
+        uses: actions/upload-artifact@v6
+        with:
+          name: kff2-launcher
+          path: kff2-launcher/KungFuLauncher_v2.HLE.bin
+
   build:
     name: GTK3 Windows x64
     runs-on: windows-latest
+    needs: kff2-launcher
     steps:
       - run: git config --global core.autocrlf input
         shell: bash
@@ -53,6 +96,37 @@ jobs:
             unzip
             zip
 
+      - name: Download KFF2 launcher
+        if: needs.kff2-launcher.outputs.kff2 == 'yes'
+        uses: actions/download-artifact@v8
+        with:
+          name: kff2-launcher
+          path: kff2-launcher
+
+      - name: Build KFF2 firmware library (HLE)
+        if: needs.kff2-launcher.outputs.kff2 == 'yes'
+        shell: msys2 {0}
+        run: |
+          git clone -q https://github.com/MacGyver4B/KungFuFlash2 ../kff2
+          git -C ../kff2 checkout -q "$(cat .github/kff2hle/ref)"
+          git -C ../kff2 log --oneline -1
+          for p in .github/kff2hle/patches/*.patch; do
+            [ -f "$p" ] || continue
+            if git -C ../kff2 apply --check "$PWD/$p" 2>/dev/null; then
+              git -C ../kff2 apply "$PWD/$p" && echo "patch applied: $p"
+            elif git -C ../kff2 apply -R --check "$PWD/$p" 2>/dev/null; then
+              echo "patch already in KFF2: $p"
+            else
+              echo "patch does not fit: $p"; exit 1
+            fi
+          done
+          # Launcher aus dem Linux-Job; neuer als die Quellen -> kein cc65 noetig
+          mkdir -p ../kff2/launcher/build
+          cp kff2-launcher/KungFuLauncher_v2.HLE.bin ../kff2/launcher/build/
+          touch ../kff2/launcher/build/KungFuLauncher_v2.HLE.bin
+          make -C ../kff2/firmware/hle -s version=2.HLE
+          echo "KFF2OPT=--with-kff2hle=$(cygpath -m "$(cd ../kff2/firmware/hle/build && pwd)/libkff2hle.a")" >> $GITHUB_ENV
+
       - name: Build
         shell: msys2 {0}
         run: |
@@ -62,11 +136,13 @@ jobs:
                       --enable-cpuhistory --with-flac --with-gif --with-lame \
                       --with-mpg123 --with-png --with-portaudio --with-vorbis \
                       --with-libcurl --with-unzip-bin \
+                      ${KFF2OPT:-} \
             || ( cat config.log ; exit 1 )
           make -j $(( $NUMBER_OF_PROCESSORS )) -s
           make bindistzip
 
       - name: Build simlink test tools
+        if: hashFiles('vice/src/simlink/simlink.c') != ''
         shell: msys2 {0}
         run: |
           cd vice/src/simlink

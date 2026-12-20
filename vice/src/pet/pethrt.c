@@ -93,6 +93,10 @@ static uint8_t hrt_crtc[32];    /* 6545 registers */
    (16 per 1 MHz clock): one per $EB83 access, plus the frame drift. */
 static long hrt_phase;
 static int hrt_last_y = -1;
+/* Start address (R12/R13) as the 6545 loads it at the start of its frame:
+   a page swap shows from the next board frame on. -1: load at once. */
+static uint8_t hrt_start_row, hrt_start_col;
+static int hrt_last_ln = -1;
 
 static int pethrt_activate(void);
 static int pethrt_deactivate(void);
@@ -360,6 +364,7 @@ void pethrt_powerup(void)
     hrt_crtc_idx = 0;
     memset(hrt_crtc, 0, sizeof(hrt_crtc));
     hrt_phase = 0;
+    hrt_last_ln = -1;
 }
 
 void pethrt_reset(void)
@@ -438,14 +443,14 @@ static void draw_board_line(uint8_t *line, int ln, int x, int left, int right)
     }
     row = ln / hrt_lines;
     ra = ln % hrt_lines;
-    yy = (((hrt_crtc[12] + row) & 0x3f) << 3) | (ra & 7);
+    yy = (((hrt_start_row + row) & 0x3f) << 3) | (ra & 7);
     base = ((yy & 0xff) << 8) | ((yy & 0x100) >> 1);
 
     /* 16 board pixels per 1 MHz character clock, one canvas pixel per board
        pixel on 80 column machines */
     for (col = 0; col < hrt_crtc[1]; col++) {
         for (half = 0; half < 2; half++) {
-            unsigned int xb = ((((unsigned int)hrt_crtc[13] + col) & 0x3f) << 1) | half;
+            unsigned int xb = ((((unsigned int)hrt_start_col + col) & 0x3f) << 1) | half;
             uint8_t d = hrt_ram[base | xb];
 
             for (bit = 0; bit < 8; bit++, x++) {
@@ -516,6 +521,13 @@ static void pethrt_DRAW(uint8_t *p, int xstart, int xend, int scr_rel, int ymod8
     }
     ln = (int)(h / hrt_line);
     h %= hrt_line;
+    /* a new board frame has begun since the last drawn line (or nothing
+       loaded yet): the 6545 takes the start address now */
+    if (ln < hrt_last_ln || hrt_last_ln < 0) {
+        hrt_start_row = hrt_crtc[12];
+        hrt_start_col = hrt_crtc[13];
+    }
+    hrt_last_ln = ln;
     draw_board_line(line, ln, text_x - (int)h, text_x, width);
     draw_board_line(line, (ln + 1) % frame_lines(hrt_crtc), text_x + (int)(hrt_line - h),
                     text_x, width);

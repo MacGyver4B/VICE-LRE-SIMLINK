@@ -87,6 +87,51 @@
 
 /** \brief  List of (virtual) file system types
  */
+/** \brief  Values of Drive%dGCRLatch */
+static const vice_gtk3_combo_entry_int_t gcr_latch_modes[] = {
+    { "By drive model",                     DRIVE_GCR_LATCH_AUTO },
+    { "Running shift register (1541)",      DRIVE_GCR_LATCH_NONE },
+    { "Byte held (1541-II, 1571)",          DRIVE_GCR_LATCH_HOLD },
+    { NULL,                                 -1 }
+};
+
+/** \brief  Drive models with GCR read port A on VIA2 (Drive%dGCRLatch) */
+static gboolean drive_check_gcr_latch(int model)
+{
+    switch (model) {
+        case DRIVE_TYPE_1540:
+        case DRIVE_TYPE_1541:
+        case DRIVE_TYPE_1541II:
+        case DRIVE_TYPE_1570:
+        case DRIVE_TYPE_1571:
+        case DRIVE_TYPE_1571CR:
+        case DRIVE_TYPE_2031:
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
+/** \brief  Drive models with fast serial bus (Drive%dFastSerialSync) */
+static gboolean drive_check_fast_serial(int model)
+{
+    switch (model) {
+        case DRIVE_TYPE_1570:
+        case DRIVE_TYPE_1571:
+        case DRIVE_TYPE_1571CR:
+        case DRIVE_TYPE_1581:
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
+/** \brief  Drive models with MFM disks (Drive%dMFMDrift) */
+static gboolean drive_check_mfm_drift(int model)
+{
+    return model == DRIVE_TYPE_1581;
+}
+
 static const vice_gtk3_combo_entry_int_t device_types[] = {
     { "Disk images",            ATTACH_DEVICE_NONE },
     { "Host file system",       ATTACH_DEVICE_FS },
@@ -130,6 +175,15 @@ static GtkWidget *drive_parallel[NUM_DISK_UNITS];
 
 /** \brief  Drive RPM widgets */
 static GtkWidget *drive_rpm[NUM_DISK_UNITS];
+
+/** \brief  GCR read port A widgets (Drive%dGCRLatch) */
+static GtkWidget *drive_gcr_latch[NUM_DISK_UNITS];
+
+/** \brief  Fast serial sync widgets (Drive%dFastSerialSync) */
+static GtkWidget *drive_fast_sync[NUM_DISK_UNITS];
+
+/** \brief  Varying MFM data rate widgets (Drive%dMFMDrift) */
+static GtkWidget *drive_mfm_drift[NUM_DISK_UNITS];
 
 /** \brief  Drive RAM widgets */
 static GtkWidget *drive_ram[NUM_DISK_UNITS];
@@ -255,6 +309,20 @@ static void on_model_changed(GtkWidget *widget, gpointer user_data)
     option = drive_rtc_save[unit - DRIVE_UNIT_MIN];
     if (option != NULL) {
         gtk_widget_set_sensitive(option, drive_check_rtc(model));
+    }
+
+    /* GCR read port A, fast serial sync, MFM data rate */
+    option = drive_gcr_latch[unit - DRIVE_UNIT_MIN];
+    if (option != NULL) {
+        gtk_widget_set_sensitive(option, drive_check_gcr_latch(model));
+    }
+    option = drive_fast_sync[unit - DRIVE_UNIT_MIN];
+    if (option != NULL) {
+        gtk_widget_set_sensitive(option, drive_check_fast_serial(model));
+    }
+    option = drive_mfm_drift[unit - DRIVE_UNIT_MIN];
+    if (option != NULL) {
+        gtk_widget_set_sensitive(option, drive_check_mfm_drift(model));
     }
 }
 
@@ -727,6 +795,41 @@ static int create_right_layout(GtkWidget *grid, int unit)
     gtk_widget_set_margin_top(drive_idle[index], 8);
     gtk_grid_attach(GTK_GRID(grid), label,               0, row, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), drive_idle[index],   1, row, 1, 1);
+    row++;
+
+    /* GCR read port A (Drive%dGCRLatch) */
+    label = create_left_aligned_label("GCR read port A");
+    drive_gcr_latch[index] = vice_gtk3_resource_combo_int_new_sprintf(
+            "Drive%dGCRLatch", gcr_latch_modes, unit);
+    gtk_widget_set_margin_top(label, 8);
+    gtk_widget_set_margin_top(drive_gcr_latch[index], 8);
+    gtk_widget_set_sensitive(drive_gcr_latch[index],
+                             drive_check_gcr_latch(ui_get_drive_type(unit)));
+    gtk_grid_attach(GTK_GRID(grid), label,                   0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), drive_gcr_latch[index], 1, row, 1, 1);
+    row++;
+
+    /* fast serial bus in step with the computer (Drive%dFastSerialSync) */
+    if (has_iec()) {
+        drive_fast_sync[index] = vice_gtk3_resource_check_button_new_sprintf(
+                "Drive%dFastSerialSync",
+                "Fast serial: run in step with the computer",
+                unit);
+        gtk_widget_set_margin_top(drive_fast_sync[index], 8);
+        gtk_widget_set_sensitive(drive_fast_sync[index],
+                                 drive_check_fast_serial(ui_get_drive_type(unit)));
+        gtk_grid_attach(GTK_GRID(grid), drive_fast_sync[index], 0, row, 2, 1);
+        row++;
+    }
+
+    /* varying data rate of an MFM disk (Drive%dMFMDrift) */
+    drive_mfm_drift[index] = vice_gtk3_resource_check_button_new_sprintf(
+            "Drive%dMFMDrift",
+            "Varying data rate of the disk (1581)",
+            unit);
+    gtk_widget_set_sensitive(drive_mfm_drift[index],
+                             drive_check_mfm_drift(ui_get_drive_type(unit)));
+    gtk_grid_attach(GTK_GRID(grid), drive_mfm_drift[index], 0, row, 2, 1);
     row++;
 
     return row;

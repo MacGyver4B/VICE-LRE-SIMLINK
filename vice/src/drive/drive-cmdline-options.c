@@ -96,6 +96,12 @@ static cmdline_option_t cmd_drive[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<Mode>", "Set the GCR read port A (0: by drive type, 1: running shift register as 1540/1541/2031, 2: byte held as 1541-II/1570/1571)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (void *)1,
+      NULL, "Enable the varying data rate of the disk (MFM, as measured on a 1581)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (void *)0,
+      NULL, "Disable the varying data rate of the disk (MFM)" },
     CMDLINE_LIST_END
 };
 
@@ -216,6 +222,12 @@ int drive_cmdline_options_init(void)
         cmd_drive[11].name = lib_msprintf("-drive%igcrlatch", dnr + 8);
         cmd_drive[11].resource_name
             = lib_msprintf("Drive%iGCRLatch", dnr + 8);
+        cmd_drive[12].name = lib_msprintf("-drive%imfmdrift", dnr + 8);
+        cmd_drive[12].resource_name
+            = lib_msprintf("Drive%iMFMDrift", dnr + 8);
+        cmd_drive[13].name = lib_msprintf("+drive%imfmdrift", dnr + 8);
+        cmd_drive[13].resource_name
+            = lib_msprintf("Drive%iMFMDrift", dnr + 8);
 
         if (has_iec) {
             cmd_drive_rtc[0].name = lib_msprintf("-drive%irtcsave", dnr + 8);
@@ -243,7 +255,7 @@ int drive_cmdline_options_init(void)
             return -1;
         }
 
-        for (i = 0; i < 12; i++) {
+        for (i = 0; i < 14; i++) {
             lib_free(cmd_drive[i].name);
             lib_free(cmd_drive[i].resource_name);
         }

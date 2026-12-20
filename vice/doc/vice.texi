@@ -7046,6 +7046,19 @@ Integer specifying what port A of VIA2 shows while reading
 with discrete read logic or the 325572-01, 2: the last byte held until the
 next one, as the 64H156 of the 1541-II, 1570 and 1571).
 
+@vindex Drive8MFMDrift
+@vindex Drive9MFMDrift
+@vindex Drive10MFMDrift
+@vindex Drive11MFMDrift
+@item Drive8MFMDrift
+@itemx Drive9MFMDrift
+@itemx Drive10MFMDrift
+@itemx Drive11MFMDrift
+Boolean specifying whether the data rate of an MFM disk (1581) varies as on a
+real disk: every sector slightly different (up to 0.2%) with a slow course
+inside the sector (up to 0.2%), without jitter of single bytes, the same in
+every run. The time of a revolution is not changed. Default: off.
+
 @vindex Drive8FastSerialSync
 @vindex Drive9FastSerialSync
 @vindex Drive10FastSerialSync
@@ -7417,6 +7430,15 @@ Enable/disable the saving of the RTC data for drive 8 to 11 when changed
 Set what port A of VIA2 shows while reading (0: by drive type, 1: running
 shift register as 1540/1541/2031, 2: byte held as 1541-II/1570/1571)
 (@code{Drive8GCRLatch}, ...).
+
+@findex -drive8mfmdrift
+@findex +drive8mfmdrift
+@item -drive8mfmdrift, +drive8mfmdrift
+@itemx -drive9mfmdrift, +drive9mfmdrift
+@itemx -drive10mfmdrift, +drive10mfmdrift
+@itemx -drive11mfmdrift, +drive11mfmdrift
+Enable/disable the varying data rate of an MFM disk (1581), as measured on a
+real disk (@code{Drive8MFMDrift=1}, @code{Drive8MFMDrift=0}, ...).
 
 @findex -drive8fastserialsync, +drive8fastserialsync
 @findex -drive9fastserialsync, +drive9fastserialsync

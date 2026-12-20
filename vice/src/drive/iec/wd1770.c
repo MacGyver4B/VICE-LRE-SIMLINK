@@ -61,6 +61,9 @@ static const int wd1770_step_rate[2][4] = {
 #define BYTE_RATE (drv->clock_frequency * 8000 / 250)
 #define STEP_RATE (drv->clock_frequency * wd1770_step_rate[drv->is1772][drv->cmd & WD_R])
 #define PREPARE (drv->clock_frequency * 24)
+/* Worst case service time for DRQ before Lost Data (WD1772 data sheet:
+   23.5 us MFM, 47.5 us FM), shorter than the byte time */
+#define DRQ_SERVICE (drv->clock_frequency * (drv->dden ? 95 : 47) / 2)
 
 /*-----------------------------------------------------------------------*/
 
@@ -164,6 +167,10 @@ struct wd1770_s {
     int dden;
     int sync;
     int is1772;
+
+    /* Read Sector: DRQ set at drq_clk and not yet served (not in snapshots) */
+    int drq_timed;
+    CLOCK drq_clk;
 };
 
 static log_t wd1770_log = LOG_DEFAULT;
@@ -512,13 +519,20 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->clk += BYTE_RATE;
                         res = fdd_read(drv->fdd);
                         if (drv->byte_count > 2) {
-                            drv->status |= (drv->status & WD_DRQ) ? WD_LD : WD_DRQ;
+                            if (drv->status & WD_DRQ) {
+                                drv->status |= WD_LD;
+                            } else {
+                                drv->status |= WD_DRQ;
+                                drv->drq_timed = 1;
+                                drv->drq_clk = drv->clk;
+                            }
                             drv->data = res;
                         }
                         drv->crc = fdd_crc(drv->crc, res);
                         if (--drv->byte_count) {
                             continue;
                         }
+                        drv->drq_timed = 0;
                         if (drv->crc) {
                             drv->status |= WD_CRC;
                             drv->type = 0;
@@ -834,6 +848,7 @@ static void wd1770_store(wd1770_t *drv, uint16_t addr, uint8_t byte)
             }
             drv->command = wd_commands[i].command;
             drv->type = wd_commands[i].type;
+            drv->drq_timed = 0;
             drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
             drv->step = 0;
             switch (drv->command) {
@@ -886,9 +901,21 @@ static void wd1770_store(wd1770_t *drv, uint16_t addr, uint8_t byte)
     }
 }
 
+/* Read Sector: Lost Data once DRQ has waited longer than the service time
+   (the data register still holds the byte until the next one) */
+static void wd1770_check_lost_data(wd1770_t *drv)
+{
+    if (drv->drq_timed && (drv->status & WD_DRQ)
+        && *drv->cpu_clk_ptr >= drv->drq_clk + DRQ_SERVICE) {
+        drv->status |= WD_LD;
+        drv->drq_timed = 0;
+    }
+}
+
 static uint8_t wd1770_read(wd1770_t *drv, uint16_t addr)
 {
     wd1770_execute(drv);
+    wd1770_check_lost_data(drv);
 
     switch (addr) {
         case WD_STATUS:
@@ -900,6 +927,7 @@ static uint8_t wd1770_read(wd1770_t *drv, uint16_t addr)
             return drv->sector;
         case WD_DATA:
             drv->status &= ~WD_DRQ;
+            drv->drq_timed = 0;
             return drv->data;
     }
     return 0;
@@ -937,6 +965,7 @@ void wd1770_reset(wd1770_t *drv)
     drv->data = 0;
     drv->cmd = 0;
     drv->step = -1;
+    drv->drq_timed = 0;
     drv->clk = *drv->cpu_clk_ptr;
 }
 

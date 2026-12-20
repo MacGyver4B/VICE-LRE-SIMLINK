@@ -59,6 +59,8 @@ static const int wd1770_step_rate[2][4] = {
 /* Macros for wd1770_t *drv; */
 #define SETTLING (drv->clock_frequency * 30000)
 #define BYTE_RATE (drv->clock_frequency * 8000 / 250)
+/* time of the byte under the head (data rate of the disk, Drive%dMFMDrift) */
+#define BYTE_TIME ((CLOCK)fdd_byte_time(drv->fdd, BYTE_RATE))
 #define STEP_RATE (drv->clock_frequency * wd1770_step_rate[drv->is1772][drv->cmd & WD_R])
 #define PREPARE (drv->clock_frequency * 24)
 /* Worst case service time for DRQ before Lost Data (WD1772 data sheet:
@@ -234,6 +236,15 @@ static void wd1770_write_drq(wd1770_t *drv)
     drv->drq_clk = drv->clk;
 }
 
+/* turn the disk on to the present (whole bytes) */
+static void wd1770_rotate(wd1770_t *drv)
+{
+    int before = fdd_time_offset(drv->fdd, BYTE_RATE);
+
+    drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
+    drv->clk += (CLOCK)(int64_t)(fdd_time_offset(drv->fdd, BYTE_RATE) - before);
+}
+
 static void wd1770_execute(wd1770_t *drv)
 {
     unsigned int res;
@@ -251,7 +262,7 @@ static void wd1770_execute(wd1770_t *drv)
                     return;
                 }
                 drv->status &= ~WD_BSY;
-                drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
+                wd1770_rotate(drv);
                 if (fdd_index_count(drv->fdd) >= 10) {
                     drv->status &= ~WD_MO;
                 }
@@ -283,7 +294,7 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 2:
-                        drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
+                        wd1770_rotate(drv);
                         if (fdd_index_count(drv->fdd) < 6) {
                             return;
                         }
@@ -363,10 +374,10 @@ static void wd1770_execute(wd1770_t *drv)
                             drv->type = -1;
                             break;
                         }
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         res = fdd_read(drv->fdd);
                         if (!drv->dden || res != 0x1fe) {
                             if (!drv->sync || res != 0xfe) {
@@ -380,10 +391,10 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 11:
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         res = fdd_read(drv->fdd);
                         if (drv->byte_count == 6 && res != drv->track) {
                             drv->step--;
@@ -425,7 +436,7 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 2:
-                        drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
+                        wd1770_rotate(drv);
                         if (fdd_index_count(drv->fdd) < 6) {
                             return;
                         }
@@ -461,10 +472,10 @@ static void wd1770_execute(wd1770_t *drv)
                             drv->type = 0;
                             break;
                         }
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         res = fdd_read(drv->fdd);
                         if (!drv->dden || res != 0x1fe) {
                             if (!drv->sync || res != 0xfe) {
@@ -478,10 +489,10 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 7:
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         res = fdd_read(drv->fdd);
                         if (drv->byte_count == 6 && res != drv->track) {
                             drv->step--;
@@ -514,14 +525,14 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 8:
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
                         if (!drv->byte_count--) {
                             drv->step -= 2;
                             continue;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         res = fdd_read(drv->fdd);
                         if (!drv->dden || (res != 0x1fb && res != 0x1f8)) {
                             if (!drv->sync || (res != 0xfb && res != 0xf8)) {
@@ -539,10 +550,10 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 9:
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         res = fdd_read(drv->fdd);
                         if (drv->byte_count > 2) {
                             if (drv->status & WD_DRQ) {
@@ -572,10 +583,10 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->type = 0;
                         break;
                     case 10:
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         drv->byte_count++;
                         drv->status |= (drv->byte_count == 2) ? WD_DRQ : 0;
                         if (drv->byte_count == (2 + 9) && (drv->status & WD_DRQ)) {
@@ -603,10 +614,10 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 11:
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         switch (--drv->byte_count) {
                             case 0:
                                 fdd_write(drv->fdd, 0xff);
@@ -663,7 +674,7 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 2:
-                        drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
+                        wd1770_rotate(drv);
                         if (fdd_index_count(drv->fdd) < 6) {
                             return;
                         }
@@ -705,17 +716,17 @@ static void wd1770_execute(wd1770_t *drv)
                         /* fall through */
                     case 6:
                         if (fdd_index_count(drv->fdd) < 1) {
-                            drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
+                            wd1770_rotate(drv);
                             return;
                         }
                         if (fdd_index_count(drv->fdd) > 1) {
                             drv->type = 0;
                             break;
                         }
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         drv->data = fdd_read(drv->fdd);
                         drv->status |= (drv->status & WD_DRQ) ? WD_LD : WD_DRQ;
                         continue;
@@ -725,10 +736,10 @@ static void wd1770_execute(wd1770_t *drv)
                             drv->type = 0;
                             break;
                         }
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         res = fdd_read(drv->fdd);
                         if (!drv->dden || res != 0x1fe) {
                             if (!drv->sync || res != 0xfe) {
@@ -741,11 +752,11 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->step++;
                         /* fall through */
                     case 8:
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
                         drv->status |= (drv->status & WD_DRQ) ? WD_LD : WD_DRQ;
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         drv->data = fdd_read(drv->fdd);
                         if (drv->byte_count == 6) {
                             drv->sector = drv->data;
@@ -758,10 +769,10 @@ static void wd1770_execute(wd1770_t *drv)
                         drv->type = 0;
                         break;
                     case 9:
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         fdd_read(drv->fdd);
                         if (--drv->byte_count) {
                             continue;
@@ -777,7 +788,7 @@ static void wd1770_execute(wd1770_t *drv)
                         /* fall through */
                     case 10:
                         if (fdd_index_count(drv->fdd) < 1) {
-                            drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
+                            wd1770_rotate(drv);
                             return;
                         }
                         if (fdd_index_count(drv->fdd) > 1) {
@@ -785,10 +796,10 @@ static void wd1770_execute(wd1770_t *drv)
                             drv->type = 0;
                             break;
                         }
-                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_RATE) {
+                        if (*drv->cpu_clk_ptr < drv->clk + BYTE_TIME) {
                             return;
                         }
-                        drv->clk += BYTE_RATE;
+                        drv->clk += BYTE_TIME;
                         res = drv->data;
                         if (drv->byte_count) {
                             fdd_write(drv->fdd, drv->crc & 0xff);
@@ -888,7 +899,7 @@ static void wd1770_store(wd1770_t *drv, uint16_t addr, uint8_t byte)
             drv->type = wd_commands[i].type;
             drv->drq_timed = 0;
             drv->wr_timed = 0;
-            drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
+            wd1770_rotate(drv);
             drv->step = 0;
             switch (drv->command) {
                 case WD_RESTORE:

@@ -171,6 +171,11 @@ struct wd1770_s {
     /* Read Sector: DRQ set at drq_clk and not yet served (not in snapshots) */
     int drq_timed;
     CLOCK drq_clk;
+    /* Write Sector/Track: DRQ for the next byte set at wr_drq_clk, data
+       register last loaded at data_clk (not in snapshots) */
+    int wr_timed;
+    CLOCK wr_drq_clk;
+    CLOCK data_clk;
 };
 
 static log_t wd1770_log = LOG_DEFAULT;
@@ -210,6 +215,25 @@ void wd1770_shutdown(wd1770_t *drv)
 }
 
 /* Execute microcode */
+/* Write Sector, Write Track: the byte for this byte time is missing - DRQ not
+   served, or the data register loaded later than the service time. The
+   WD1772 then sets Lost Data and writes $00. */
+static int wd1770_write_late(wd1770_t *drv)
+{
+    return (drv->status & WD_DRQ)
+           || (drv->wr_timed && drv->data_clk >= drv->wr_drq_clk + DRQ_SERVICE);
+}
+
+/* Write Sector, Write Track: DRQ for the next byte */
+static void wd1770_write_drq(wd1770_t *drv)
+{
+    drv->status |= WD_DRQ;
+    drv->wr_timed = 1;
+    drv->wr_drq_clk = drv->clk;
+    drv->drq_timed = 1;
+    drv->drq_clk = drv->clk;
+}
+
 static void wd1770_execute(wd1770_t *drv)
 {
     unsigned int res;
@@ -594,7 +618,15 @@ static void wd1770_execute(wd1770_t *drv)
                                 fdd_write(drv->fdd, drv->crc >> 8);
                                 continue;
                             default:
-                                drv->status |= (drv->status & WD_DRQ) ? WD_LD : WD_DRQ;
+                                if (wd1770_write_late(drv)) {
+                                    drv->status |= WD_LD;
+                                    drv->data = 0;
+                                }
+                                /* no DRQ after the last data byte, the CRC
+                                   follows */
+                                if (drv->byte_count > 3) {
+                                    wd1770_write_drq(drv);
+                                }
                                 drv->crc = fdd_crc(drv->crc, drv->data);
                                 fdd_write(drv->fdd, drv->data);
                                 drv->data = 0;
@@ -762,7 +794,11 @@ static void wd1770_execute(wd1770_t *drv)
                             fdd_write(drv->fdd, drv->crc & 0xff);
                             drv->byte_count--;
                         } else {
-                            drv->status |= (drv->status & WD_DRQ) ? WD_LD : WD_DRQ;
+                            if (wd1770_write_late(drv)) {
+                                drv->status |= WD_LD;
+                                res = 0;
+                            }
+                            wd1770_write_drq(drv);
 
                             if (drv->dden) {
                                 switch (res) {
@@ -851,6 +887,7 @@ static void wd1770_store(wd1770_t *drv, uint16_t addr, uint8_t byte)
             drv->command = wd_commands[i].command;
             drv->type = wd_commands[i].type;
             drv->drq_timed = 0;
+            drv->wr_timed = 0;
             drv->clk += fdd_rotate(drv->fdd, (*drv->cpu_clk_ptr - drv->clk) / BYTE_RATE) * BYTE_RATE;
             drv->step = 0;
             switch (drv->command) {
@@ -899,6 +936,7 @@ static void wd1770_store(wd1770_t *drv, uint16_t addr, uint8_t byte)
         case WD_DATA:
             drv->status &= ~WD_DRQ;
             drv->data = byte;
+            drv->data_clk = *drv->cpu_clk_ptr;
             break;
     }
 }
@@ -968,6 +1006,7 @@ void wd1770_reset(wd1770_t *drv)
     drv->cmd = 0;
     drv->step = -1;
     drv->drq_timed = 0;
+    drv->wr_timed = 0;
     drv->clk = *drv->cpu_clk_ptr;
 }
 

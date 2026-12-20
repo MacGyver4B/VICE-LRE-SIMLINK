@@ -93,6 +93,9 @@ static cmdline_option_t cmd_drive[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<Amplitude>", "Set drive wobble once per revolution, fastest at the index (1000 = 1rpm, 0 = off)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<Mode>", "Set the GCR read port A (0: by drive type, 1: running shift register as 1540/1541/2031, 2: byte held as 1541-II/1570/1571)" },
     CMDLINE_LIST_END
 };
 
@@ -210,6 +213,9 @@ int drive_cmdline_options_init(void)
         cmd_drive[10].name = lib_msprintf("-drive%iwobblerev", dnr + 8);
         cmd_drive[10].resource_name
             = lib_msprintf("Drive%iWobbleRev", dnr + 8);
+        cmd_drive[11].name = lib_msprintf("-drive%igcrlatch", dnr + 8);
+        cmd_drive[11].resource_name
+            = lib_msprintf("Drive%iGCRLatch", dnr + 8);
 
         if (has_iec) {
             cmd_drive_rtc[0].name = lib_msprintf("-drive%irtcsave", dnr + 8);
@@ -237,7 +243,7 @@ int drive_cmdline_options_init(void)
             return -1;
         }
 
-        for (i = 0; i < 11; i++) {
+        for (i = 0; i < 12; i++) {
             lib_free(cmd_drive[i].name);
             lib_free(cmd_drive[i].resource_name);
         }

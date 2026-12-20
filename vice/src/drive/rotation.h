@@ -45,5 +45,6 @@ void rotation_begins(struct drive_s *dptr);
 void rotation_rotate_disk(struct drive_s *dptr);
 uint8_t rotation_sync_found(struct drive_s *dptr);
 void rotation_byte_read(struct drive_s *dptr);
+uint8_t rotation_read_port(struct drive_s *dptr);
 
 #endif

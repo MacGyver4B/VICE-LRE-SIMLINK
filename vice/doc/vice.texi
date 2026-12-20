@@ -7033,6 +7033,19 @@ values are @code{1541} [all emulators except xcbm2, xcbm5x0, xpet and vsid],
 @itemx Drive11RTCSave
 Integer specifying whether the RTC data of drive 8 to 11 should be saved when changed or not (drive type 2000/4000/4844 only).
 
+@vindex Drive8GCRLatch
+@vindex Drive9GCRLatch
+@vindex Drive10GCRLatch
+@vindex Drive11GCRLatch
+@item Drive8GCRLatch
+@itemx Drive9GCRLatch
+@itemx Drive10GCRLatch
+@itemx Drive11GCRLatch
+Integer specifying what port A of VIA2 shows while reading
+(0: by drive type, 1: the running shift register, as the 1540, 1541 and 2031
+with discrete read logic or the 325572-01, 2: the last byte held until the
+next one, as the 64H156 of the 1541-II, 1570 and 1571).
+
 @vindex Drive8FastSerialSync
 @vindex Drive9FastSerialSync
 @vindex Drive10FastSerialSync
@@ -7392,6 +7405,18 @@ Enable/disable the saving of the RTC data for drive 8 to 11 when changed
 (@code{Drive8RTCSave=1}, @code{Drive8RTCSave=0}, @code{Drive9RTCSave=1},
 @code{Drive9RTCSave=0}, @code{Drive10RTCSave=1}, @code{Drive10RTCSave=0},
 @code{Drive11RTCSave=1}, @code{Drive11RTCSave=0}).
+
+@findex -drive8gcrlatch
+@findex -drive9gcrlatch
+@findex -drive10gcrlatch
+@findex -drive11gcrlatch
+@item -drive8gcrlatch <mode>
+@itemx -drive9gcrlatch <mode>
+@itemx -drive10gcrlatch <mode>
+@itemx -drive11gcrlatch <mode>
+Set what port A of VIA2 shows while reading (0: by drive type, 1: running
+shift register as 1540/1541/2031, 2: byte held as 1541-II/1570/1571)
+(@code{Drive8GCRLatch}, ...).
 
 @findex -drive8fastserialsync, +drive8fastserialsync
 @findex -drive9fastserialsync, +drive9fastserialsync

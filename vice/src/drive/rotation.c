@@ -1254,6 +1254,35 @@ uint8_t rotation_sync_found(drive_t *dptr)
     return rotation[dnr].last_read_data == 0x3ff ? 0 : 0x80;
 }
 
+/* The byte at port A of VIA2 while reading, after rotation_byte_read().
+   With the 64H156 gate array (1541-II, 1570, 1571) the last complete byte
+   is held until the next one. In the discrete read logic of the 1540, 1541
+   and 2031 (and the 325572-01 that integrates it) port A is the running
+   shift register UD2 (74LS164): the last 8 bits read, so the byte is only
+   complete just after BYTE READY and moves on by one bit per bit cell. */
+uint8_t rotation_read_port(drive_t *dptr)
+{
+    int mode = dptr->gcr_latch;
+
+    if (mode == DRIVE_GCR_LATCH_AUTO) {
+        switch (dptr->diskunit->type) {
+            case DRIVE_TYPE_1540:
+            case DRIVE_TYPE_1541:
+            case DRIVE_TYPE_2031:
+                mode = DRIVE_GCR_LATCH_NONE;
+                break;
+            default:
+                mode = DRIVE_GCR_LATCH_HOLD;
+                break;
+        }
+    }
+    if (mode == DRIVE_GCR_LATCH_NONE
+        && dptr->attach_clk == (CLOCK)0 && dptr->attach_detach_clk == (CLOCK)0) {
+        return (uint8_t)rotation[dptr->diskunit->mynumber].last_read_data;
+    }
+    return dptr->GCR_read;
+}
+
 void rotation_byte_read(drive_t *dptr)
 {
     CLOCK clk = *(dptr->diskunit->clk_ptr);

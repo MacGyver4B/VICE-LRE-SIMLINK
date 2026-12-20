@@ -252,6 +252,11 @@
 #define DRIVE_WOBBLE_REV_MAX            5000        /* 5 RPM */
 #define DRIVE_WOBBLE_REV_DEFAULT           0        /* off */
 
+/* Port A of VIA2 while reading (resource Drive%dGCRLatch) */
+#define DRIVE_GCR_LATCH_AUTO               0        /* by drive type */
+#define DRIVE_GCR_LATCH_NONE               1        /* running shift register: 1540, 1541, 2031 */
+#define DRIVE_GCR_LATCH_HOLD               2        /* byte held until the next one: 64H156 (1541-II, 1570, 1571) */
+
 #define DRIVE_SOUND_VOLUME_ONE          4000        /* 100% */
 #define DRIVE_SOUND_VOLUME_MAX          4000        /* 100% */
 #define DRIVE_SOUND_VOLUME_DEFAULT      1000        /* 25% */
@@ -406,6 +411,7 @@ typedef struct drive_s {
     double wobble_random_x; /* current random deviation, 1/1000 rpm */
     CLOCK wobble_random_cycles; /* drive cycles not yet used for the noise */
     int wobble_rev;         /* from the resource: per revolution, 1/1000 rpm */
+    int gcr_latch;          /* from the resource: DRIVE_GCR_LATCH_* */
     int true_emulation;     /* from the resource */
 
     /* VIA2 port A input latch (CA1 = BYTE READY): with latching enabled the

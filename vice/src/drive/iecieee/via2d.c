@@ -492,7 +492,7 @@ static uint8_t read_pra(via_context_t *via_context, uint16_t addr, bool peek_onl
            been latched, it stays until the next handshake read ($1C01);
            without a latched byte the port is transparent. Real hardware
            behaviour, see VICE bug #582. */
-        uint8_t in = via2p->drive->GCR_read;
+        uint8_t in = rotation_read_port(via2p->drive);
         if ((via_context->via[VIA_ACR] & 0x01) && !via2p->drive->pa_latch_armed) {
             in = via2p->drive->pa_latch;
         }

@@ -48,6 +48,8 @@ void fdd_select_head(fd_drive_t *drv, int head);
 void fdd_set_motor(fd_drive_t *drv, int motor);
 void fdd_set_rate(fd_drive_t *drv, int rate);
 uint64_t fdd_rotate(fd_drive_t *drv, uint64_t bytes);
+int fdd_byte_time(fd_drive_t *drv, int byte_time);
+int fdd_time_offset(fd_drive_t *drv, int byte_time);
 int fdd_index(fd_drive_t *drv);
 void fdd_index_count_reset(fd_drive_t *drv);
 unsigned int fdd_index_count(fd_drive_t *drv);

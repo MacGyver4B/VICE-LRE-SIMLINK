@@ -26,6 +26,7 @@
 
 #include "vice.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -58,6 +59,11 @@ const int fdd_data_rates[4] = { 500, 300, 250, 1000 }; /* kbit/s */
 static void fdd_flush_raw(fd_drive_t *drv);
 static uint16_t *crc1021 = NULL;
 
+/* sector slots of the data rate model (more physical sectors share the last) */
+#define FDD_DRIFT_SLOTS 32
+/* waves of the slow course per sector slot */
+#define FDD_DRIFT_WAVES 3
+
 struct fd_drive_s {
     char *myname;
     int number;
@@ -88,6 +94,17 @@ struct fd_drive_s {
         uint8_t *data;
         uint8_t *sync;
     } raw;
+    /* data rate model (resource Drive%dMFMDrift) for the side under the head */
+    struct {
+        int track_head;                 /* model valid for, -1 = none */
+        int start;                      /* first byte of sector slot 0 */
+        int len;                        /* bytes per sector slot */
+        int n;                          /* sector slots */
+        double rate[FDD_DRIFT_SLOTS];   /* slot data rate, deviation */
+        double amp[FDD_DRIFT_SLOTS];    /* slow course in the slot */
+        double phase[FDD_DRIFT_SLOTS];
+        double sum[FDD_DRIFT_SLOTS];    /* offset at the slot start, bytes */
+    } drift;
 };
 
 fd_drive_t *fdd_init(int num, drive_t *drive)
@@ -213,6 +230,7 @@ void fdd_image_attach(fd_drive_t *drv, struct disk_image_s *image)
     drv->raw.data = lib_malloc((size_t)(drv->raw.size));
     drv->raw.sync = lib_calloc(1, (size_t)((drv->raw.size + 7) >> 3));
     drv->raw.track_head = -1;
+    drv->drift.track_head = -1;
     drv->raw.dirty = 0;
     drv->raw.head = 0;
     /*drv->write_beyond = 0;*/
@@ -622,6 +640,119 @@ static void fdd_update_raw(fd_drive_t *drv)
         }
 #endif
     }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Data rate of the disk (resource Drive%dMFMDrift)
+
+   Measured on a real 1581 (KFF2 fdc1581-zeit, 20.12.2026): the drive turns
+   evenly, but every sector was written with a slightly different data rate
+   (up to +-0.2 %), and inside a sector the rate changes slowly by up to
+   +-0.3 %; single bytes do not jitter. The model gives every sector slot of
+   a side a fixed rate (up to +-0.2 %) and three sine waves (0.08..0.2 %),
+   made from the track, the side and the slot (the same in every run); this
+   matches the measured 16 and 64 byte times. The slot rates of a side add up
+   to nothing, so a revolution and the index pulse keep their time. */
+
+static uint32_t fdd_drift_hash(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352dU;
+    x ^= x >> 15;
+    x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+
+/* 0 <= result < 1 */
+static double fdd_drift_unit(uint32_t th, uint32_t slot, uint32_t what)
+{
+    return (double)(fdd_drift_hash((th << 16) ^ (slot << 4) ^ what ^ 0x1581u) >> 8)
+           / 16777216.0;
+}
+
+static void fdd_drift_model(fd_drive_t *drv, int th)
+{
+    int k, n;
+    double mean = 0.0;
+
+    drv->drift.track_head = th;
+    drv->drift.start = drv->iso ? 32 : 80 + 12 + 3 + 1 + 50;
+    drv->drift.len = 12 + 3 + 7 + drv->gap2 + 12 + 3 + 1
+                     + (128 << drv->sector_size) + 2 + drv->gap3;
+    n = drv->sectors;
+    if (n > FDD_DRIFT_SLOTS) {
+        n = FDD_DRIFT_SLOTS;
+    }
+    if (drv->drift.start + n * drv->drift.len > drv->raw.size) {
+        n = 0;  /* layout does not fit: no model */
+    }
+    drv->drift.n = n;
+    for (k = 0; k < n; k++) {
+        drv->drift.rate[k] = (fdd_drift_unit((uint32_t)th, (uint32_t)k, 1) - 0.5) * 0.004;
+        drv->drift.amp[k] = 0.0008 + fdd_drift_unit((uint32_t)th, (uint32_t)k, 2) * 0.0012;
+        drv->drift.phase[k] = fdd_drift_unit((uint32_t)th, (uint32_t)k, 3) * 2.0 * M_PI;
+        mean += drv->drift.rate[k];
+    }
+    if (n) {
+        mean /= n;
+    }
+    for (k = 0; k < n; k++) {
+        drv->drift.rate[k] -= mean;
+        drv->drift.sum[k] = k ? drv->drift.sum[k - 1]
+                                + drv->drift.rate[k - 1] * drv->drift.len : 0.0;
+    }
+}
+
+/* how much later than nominal byte p of the side under the head comes,
+   in byte times */
+static double fdd_drift_offset(fd_drive_t *drv, int p)
+{
+    int th, k, q;
+
+    if (!drv->drive || !drv->drive->mfm_drift || !drv->image || !drv->motor
+        || drv->raw.size <= 0) {
+        return 0.0;
+    }
+    th = drv->track * 2 + drv->head;
+    if (th != drv->drift.track_head) {
+        fdd_drift_model(drv, th);
+    }
+    p %= drv->raw.size;
+    p -= drv->drift.start;
+    if (p < 0 || drv->drift.n == 0) {
+        return 0.0;
+    }
+    k = p / drv->drift.len;
+    if (k >= drv->drift.n) {
+        return 0.0;
+    }
+    q = p - k * drv->drift.len;
+    return drv->drift.sum[k] + drv->drift.rate[k] * q
+           + drv->drift.amp[k] * drv->drift.len / (2.0 * M_PI * FDD_DRIFT_WAVES)
+             * (cos(drv->drift.phase[k])
+                - cos(2.0 * M_PI * FDD_DRIFT_WAVES * q / drv->drift.len
+                      + drv->drift.phase[k]));
+}
+
+/* time offset of the byte under the head against the nominal grid, cycles */
+int fdd_time_offset(fd_drive_t *drv, int byte_time)
+{
+    if (!drv) {
+        return 0;
+    }
+    return (int)floor(fdd_drift_offset(drv, drv->raw.head) * byte_time);
+}
+
+/* time of the byte under the head, cycles (byte_time = nominal) */
+int fdd_byte_time(fd_drive_t *drv, int byte_time)
+{
+    if (!drv || !drv->drive || !drv->drive->mfm_drift) {
+        return byte_time;
+    }
+    return byte_time
+           + (int)floor(fdd_drift_offset(drv, drv->raw.head + 1) * byte_time)
+           - (int)floor(fdd_drift_offset(drv, drv->raw.head) * byte_time);
 }
 
 uint64_t fdd_rotate(fd_drive_t *drv, uint64_t bytes_in)

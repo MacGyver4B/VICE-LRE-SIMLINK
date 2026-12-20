@@ -412,6 +412,7 @@ typedef struct drive_s {
     CLOCK wobble_random_cycles; /* drive cycles not yet used for the noise */
     int wobble_rev;         /* from the resource: per revolution, 1/1000 rpm */
     int gcr_latch;          /* from the resource: DRIVE_GCR_LATCH_* */
+    int mfm_drift;          /* from the resource: data rate of the disk (MFM) */
     int true_emulation;     /* from the resource */
 
     /* VIA2 port A input latch (CA1 = BYTE READY): with latching enabled the

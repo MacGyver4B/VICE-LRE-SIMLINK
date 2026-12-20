@@ -426,6 +426,20 @@ static int set_drive_wobble_rev(int val, void *param)
     return 0;
 }
 
+static int set_drive_gcr_latch(int val, void *param)
+{
+    unsigned int dnr;
+
+    if ((val < DRIVE_GCR_LATCH_AUTO) || (val > DRIVE_GCR_LATCH_HOLD)) {
+        return -1;
+    }
+
+    dnr = vice_ptr_to_uint(param);
+    diskunit_context[dnr]->drives[0]->gcr_latch = val;
+    diskunit_context[dnr]->drives[1]->gcr_latch = val;
+    return 0;
+}
+
 static int set_drive_fast_serial_sync(int val, void *param)
 {
     unsigned int dnr;
@@ -476,6 +490,8 @@ static resource_int_t res_drive[] = {
       NULL, set_drive_wobble_random_time, NULL },
     { NULL, DRIVE_WOBBLE_REV_DEFAULT, RES_EVENT_SAME, NULL,
       NULL, set_drive_wobble_rev, NULL },
+    { NULL, DRIVE_GCR_LATCH_AUTO, RES_EVENT_SAME, NULL,
+      NULL, set_drive_gcr_latch, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -540,6 +556,9 @@ int drive_resources_init(void)
         res_drive[8].name = lib_msprintf("Drive%iWobbleRev", dnr + 8);
         res_drive[8].value_ptr = &(drive0->wobble_rev);
         res_drive[8].param = vice_uint_to_ptr(dnr);
+        res_drive[9].name = lib_msprintf("Drive%iGCRLatch", dnr + 8);
+        res_drive[9].value_ptr = &(drive0->gcr_latch);
+        res_drive[9].param = vice_uint_to_ptr(dnr);
 
         if (has_iec) {
             res_drive_rtc[0].name = lib_msprintf("Drive%iRTCSave", dnr + 8);
@@ -561,7 +580,7 @@ int drive_resources_init(void)
             return -1;
         }
 
-        for (i = 0; i <= 8; i++) {
+        for (i = 0; i <= 9; i++) {
             lib_free(res_drive[i].name);
         }
         if (has_iec) {

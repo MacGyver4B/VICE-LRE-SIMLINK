@@ -265,7 +265,7 @@ inline uint16_t fdd_crc(uint16_t crc, uint8_t b)
 
 static void fdd_flush_raw(fd_drive_t *drv)
 {
-    int i, j, s, p, step, d;
+    int i, j, s, p, step, d, found, anyside = 0;
     uint8_t *data;
     uint16_t w, hcrc = 0, dcrc = 0;
     disk_addr_t dadr;
@@ -292,6 +292,7 @@ static void fdd_flush_raw(fd_drive_t *drv)
         for (s = 0; s < drv->sectors; s++) {
             step = 0;
             d = 0;
+            found = 0;
             for (i = 0; i < drv->raw.size * 2; i++) {
                 w = drv->raw.data[p];
                 if (drv->raw.sync[p >> 3] & (0x80 >> (p & 7))) {
@@ -335,7 +336,8 @@ static void fdd_flush_raw(fd_drive_t *drv)
                         break;
                     case 4:
                         hcrc = fdd_crc(hcrc, (uint8_t)w);
-                        if (w == ((drv->raw.track_head & 1) ^ drv->head_invert)) {
+                        if (anyside
+                            || w == ((drv->raw.track_head & 1) ^ drv->head_invert)) {
                             step++;
                             continue;
                         }
@@ -407,6 +409,7 @@ static void fdd_flush_raw(fd_drive_t *drv)
                         if (dcrc) {
                             /* data field with CRC error: the sector keeps
                                its error in the image */
+                            found = 1;
                             i = drv->raw.size * 2;
                             break;
                         }
@@ -442,12 +445,24 @@ static void fdd_flush_raw(fd_drive_t *drv)
                                 dadr.track++;
                             }
                         }
+                        found = 1;
                         i = drv->raw.size * 2;
                     default:
                         /* NOP */
                         break;
                 }
                 step = 0;
+            }
+            /* The WD1770/1772 does not compare the side byte of the ID field,
+               so a track formatted with the wrong side number still works on
+               the drive (Maverick's 1581 copier formats both sides with 0).
+               The image cannot keep the side byte: if no ID field with the
+               expected side exists, take the sector with any side byte. */
+            if (found || anyside) {
+                anyside = 0;
+            } else {
+                anyside = 1;
+                s--;
             }
         }
         lib_free(data);

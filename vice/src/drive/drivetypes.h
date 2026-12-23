@@ -255,6 +255,14 @@ typedef struct diskunit_context_s {
     int drive_ram2_enabled, drive_ram4_enabled, drive_ram6_enabled,
         drive_ram8_enabled, drive_rama_enabled;
 
+    /* ROM board that bends A7 to the EPROM (SpeedDOS 2.7): reading $FB7F or
+       $FF7F in the bus cycle right after $FB7E or $FF7E returns the byte
+       from $FBFF or $FFFF. Read one at a time (dump, ROM test) the ROM shows
+       its unpatched bytes. */
+    int rom_a7_switch;
+    uint16_t rom_a7_last;   /* address of the last ROM read */
+    CLOCK rom_a7_clk;       /* drive clock of the last ROM read */
+
     /* Current ROM image.  */
     uint8_t rom[DRIVE_ROM_SIZE];
 

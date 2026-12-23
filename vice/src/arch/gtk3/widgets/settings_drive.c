@@ -132,6 +132,19 @@ static gboolean drive_check_mfm_drift(int model)
     return model == DRIVE_TYPE_1581;
 }
 
+/** \brief  Drive models with a 16 KiB ROM at $C000 (Drive%dROMA7) */
+static gboolean drive_check_rom_a7(int model)
+{
+    switch (model) {
+        case DRIVE_TYPE_1540:
+        case DRIVE_TYPE_1541:
+        case DRIVE_TYPE_1541II:
+            return TRUE;
+        default:
+            return FALSE;
+    }
+}
+
 static const vice_gtk3_combo_entry_int_t device_types[] = {
     { "Disk images",            ATTACH_DEVICE_NONE },
     { "Host file system",       ATTACH_DEVICE_FS },
@@ -184,6 +197,9 @@ static GtkWidget *drive_fast_sync[NUM_DISK_UNITS];
 
 /** \brief  Varying MFM data rate widgets (Drive%dMFMDrift) */
 static GtkWidget *drive_mfm_drift[NUM_DISK_UNITS];
+
+/** \brief  ROM board A7 switch widgets (Drive%dROMA7) */
+static GtkWidget *drive_rom_a7[NUM_DISK_UNITS];
 
 /** \brief  Drive RAM widgets */
 static GtkWidget *drive_ram[NUM_DISK_UNITS];
@@ -323,6 +339,10 @@ static void on_model_changed(GtkWidget *widget, gpointer user_data)
     option = drive_mfm_drift[unit - DRIVE_UNIT_MIN];
     if (option != NULL) {
         gtk_widget_set_sensitive(option, drive_check_mfm_drift(model));
+    }
+    option = drive_rom_a7[unit - DRIVE_UNIT_MIN];
+    if (option != NULL) {
+        gtk_widget_set_sensitive(option, drive_check_rom_a7(model));
     }
 }
 
@@ -831,6 +851,18 @@ static int create_right_layout(GtkWidget *grid, int unit)
                              drive_check_mfm_drift(ui_get_drive_type(unit)));
     gtk_grid_attach(GTK_GRID(grid), drive_mfm_drift[index], 0, row, 2, 1);
     row++;
+
+    /* ROM board that bends A7 to the EPROM (Drive%dROMA7) */
+    if (has_iec()) {
+        drive_rom_a7[index] = vice_gtk3_resource_check_button_new_sprintf(
+                "Drive%dROMA7",
+                "ROM board with A7 switch (SpeedDOS 2.7)",
+                unit);
+        gtk_widget_set_sensitive(drive_rom_a7[index],
+                                 drive_check_rom_a7(ui_get_drive_type(unit)));
+        gtk_grid_attach(GTK_GRID(grid), drive_rom_a7[index], 0, row, 2, 1);
+        row++;
+    }
 
     return row;
 }

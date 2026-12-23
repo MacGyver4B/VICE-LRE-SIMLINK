@@ -57,6 +57,23 @@ static uint8_t drive_read_rom(diskunit_context_t *drv, uint16_t address)
     return drv->cpu->cpu_last_data = drv->trap_rom[address & 0x7fff];
 }
 
+/* ROM board with A7 switch: $FB7F/$FF7F read in the cycle right after
+   $FB7E/$FF7E comes from $FBFF/$FFFF (opcode and operand, JMP ($xx7E)) */
+static uint8_t drive_read_rom_a7(diskunit_context_t *drv, uint16_t address)
+{
+    CLOCK clk = *(drv->clk_ptr);
+    uint16_t a = address;
+
+    if ((address & 0xfbff) == 0xfb7f
+        && drv->rom_a7_last == (uint16_t)(address - 1)
+        && clk - drv->rom_a7_clk <= 1) {
+        a |= 0x80;
+    }
+    drv->rom_a7_last = address;
+    drv->rom_a7_clk = clk;
+    return drv->cpu->cpu_last_data = drv->trap_rom[a & 0x7fff];
+}
+
 static uint8_t drive_peek_rom(diskunit_context_t *drv, uint16_t address)
 {
     LOG(("%04x %02x   drive_peek_rom\n", address, drv->rom[address & 0x7fff]));
@@ -173,7 +190,13 @@ void memiec_init(struct diskunit_context_s *drv, unsigned int type)
         } else {
             drivemem_set_func(cpud, 0xa0, 0xc0, drive_read_rom, NULL, drive_peek_rom, &drv->trap_rom[0x2000], 0);
         }
-        drivemem_set_func(cpud, 0xc0, 0x100, drive_read_rom, NULL, drive_peek_rom, &drv->trap_rom[0x4000], 0);
+        if (drv->rom_a7_switch) {
+            /* every ROM read goes through the function, no fast fetch */
+            drv->rom_a7_last = 0;
+            drivemem_set_func(cpud, 0xc0, 0x100, drive_read_rom_a7, NULL, drive_peek_rom, NULL, 0);
+        } else {
+            drivemem_set_func(cpud, 0xc0, 0x100, drive_read_rom, NULL, drive_peek_rom, &drv->trap_rom[0x4000], 0);
+        }
         break;
     case DRIVE_TYPE_1570:
     case DRIVE_TYPE_1571:

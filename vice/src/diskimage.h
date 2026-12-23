@@ -47,6 +47,10 @@
 
 #define D80_FILE_SIZE      533248        /* D80 image, 77 tracks */
 #define D82_FILE_SIZE     1066496        /* D82 image, 77 tracks */
+#define D8280_FILE_SIZE   1025024        /* D82 image of a CBM 8280: 77 tracks, 2 sides, 26 sectors */
+#define D61_FILE_SIZE      796672        /* CBM 8061: 77 tracks, 19 zones, 1 side, 3112 sectors */
+#define D62_FILE_SIZE     1593344        /* CBM 8062: as 8061, 2 sides */
+#define D70_FILE_SIZE_1   2097152        /* CBM 8070 hard disk: 256 cylinders x 32 sectors, per surface */
 #define D1M_FILE_SIZE      829440        /* D1M image, 81 tracks */
 #define D1M_FILE_SIZE_E    832680        /* D1M image, 81 tracks with errors */
 #define D2M_FILE_SIZE     1658880        /* D2M image, 81 tracks */
@@ -74,12 +78,17 @@
 #define DISK_IMAGE_TYPE_D81 1581
 #define DISK_IMAGE_TYPE_D80 8050
 #define DISK_IMAGE_TYPE_D82 8250
+#define DISK_IMAGE_TYPE_D8280 8280 /* CBM 8280 (8", IBM 2D), .d83 (older images: .d82) */
+#define DISK_IMAGE_TYPE_D61 8061 /* CBM 8061, HD-DOS floppy, 1 side */
+#define DISK_IMAGE_TYPE_D62 8062 /* CBM 8062, HD-DOS floppy, 2 sides */
+#define DISK_IMAGE_TYPE_D70 8070 /* CBM 8070 hard disk part, HD-DOS, 1-4 surfaces */
 #define DISK_IMAGE_TYPE_TAP 1531 /* FIXME: this is nonsense, rename and move elsewhere */
 #define DISK_IMAGE_TYPE_D1M 1000
 #define DISK_IMAGE_TYPE_D2M 2000
 #define DISK_IMAGE_TYPE_D4M 4000
 #define DISK_IMAGE_TYPE_DHD 4844 /* HD in ASCII for CMDHD */
 #define DISK_IMAGE_TYPE_D90 9000 /* D9090/D9060 */
+#define DISK_IMAGE_TYPE_D60 9060 /* only for creating: D9060 image .d60 (attached as D90 type, 4 heads) */
 
 struct fsimage_s;
 struct rawimage_s;
@@ -154,5 +163,10 @@ unsigned int disk_image_speed_map(unsigned int format, unsigned int track);
 void disk_image_attach_log(const disk_image_t *image, signed int lognum, unsigned int unit, unsigned int drive);
 void disk_image_detach_log(const disk_image_t *image, signed int lognum, unsigned int unit, unsigned int drive);
 off_t disk_image_size(const disk_image_t *image);
+
+/* HD-DOS (8061/8062 floppy, 8070 hard disk) geometry helpers */
+int disk_image_is_hddos(unsigned int type);
+unsigned int disk_image_hddos_sectors(unsigned int type, unsigned int track);
+unsigned int disk_image_hddos_heads(const disk_image_t *image);
 
 #endif

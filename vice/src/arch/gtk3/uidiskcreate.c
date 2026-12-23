@@ -75,7 +75,12 @@ static disk_image_type_t disk_image_types[] = {
     { "d80", DISK_IMAGE_TYPE_D80 },
     { "d81", DISK_IMAGE_TYPE_D81 },
     { "d82", DISK_IMAGE_TYPE_D82 },
+    { "d83", DISK_IMAGE_TYPE_D8280 },
+    { "d61", DISK_IMAGE_TYPE_D61 },
+    { "d62", DISK_IMAGE_TYPE_D62 },
+    { "d70", DISK_IMAGE_TYPE_D70 },
     { "d90", DISK_IMAGE_TYPE_D90 },
+    { "d60", DISK_IMAGE_TYPE_D60 },
     { "d1m", DISK_IMAGE_TYPE_D1M },
     { "d2m", DISK_IMAGE_TYPE_D2M },
     { "d4m", DISK_IMAGE_TYPE_D4M },
@@ -182,7 +187,32 @@ static void on_disk_image_type_changed(GtkComboBox *combo, gpointer data)
  */
 static gboolean attempt_to_set_drive_type(void)
 {
-    if (resources_set_int_sprintf("Drive%dType", image_type, unit_number) < 0) {
+    int type = image_type;
+    int current = 0;
+
+    resources_get_int_sprintf("Drive%dType", &current, unit_number);
+    switch (image_type) {
+        case DISK_IMAGE_TYPE_D61:
+        case DISK_IMAGE_TYPE_D62:
+            /* an 8070 takes them as its floppy, otherwise an 8061/8062 */
+            if (current == DRIVE_TYPE_8070 || current == DRIVE_TYPE_8062) {
+                return TRUE;
+            }
+            type = DRIVE_TYPE_8062;
+            break;
+        case DISK_IMAGE_TYPE_D70:
+            type = DRIVE_TYPE_8070;
+            break;
+        case DISK_IMAGE_TYPE_D60:
+            type = DRIVE_TYPE_9000;     /* D90 image with D9060 parameters */
+            break;
+        default:
+            break;
+    }
+    if (type == current) {
+        return TRUE;
+    }
+    if (resources_set_int_sprintf("Drive%dType", type, unit_number) < 0) {
         return FALSE;
     }
     return TRUE;
@@ -197,11 +227,20 @@ static gboolean attempt_to_set_drive_type(void)
  */
 static const char *get_ext_by_image_type(int type)
 {
+    static char ext[8];
     int i = 0;
+    size_t n;
 
     for (i = 0; disk_image_types[i].name != NULL; i++) {
         if (disk_image_types[i].id == type) {
-            return disk_image_types[i].name;
+            /* the name may carry a note after the extension, "d82 (8280)" */
+            n = strcspn(disk_image_types[i].name, " ");
+            if (n >= sizeof(ext)) {
+                n = sizeof(ext) - 1;
+            }
+            memcpy(ext, disk_image_types[i].name, n);
+            ext[n] = '\0';
+            return ext;
         }
     }
     return NULL;

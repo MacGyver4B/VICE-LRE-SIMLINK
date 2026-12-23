@@ -7185,6 +7185,20 @@ drive 8 to 11.
 Booleans controlling whether a RAM block is emulated at $A000-$BFFF for
 drive 8 to 11.
 
+@vindex Drive8ROMA7
+@vindex Drive9ROMA7
+@vindex Drive10ROMA7
+@vindex Drive11ROMA7
+@item Drive8ROMA7
+@itemx Drive9ROMA7
+@itemx Drive10ROMA7
+@itemx Drive11ROMA7
+Booleans controlling the ROM board with A7 switch (SpeedDOS 2.7, 1540/1541/1541-II)
+for drive 8 to 11. When the drive CPU reads $FB7F or $FF7F in the bus cycle
+right after $FB7E or $FF7E (an instruction at $xx7E, or @code{JMP ($xx7E)}),
+it gets the byte from $FBFF or $FFFF. Read one at a time, as by the ROM test
+or a memory dump, the ROM shows its own bytes.
+
 @vindex Drive8ExtendImagePolicy
 @vindex Drive9ExtendImagePolicy
 @vindex Drive10ExtendImagePolicy
@@ -7711,6 +7725,17 @@ Enable/disable 8KiB RAM expansion at $A000-$BFFF for drive 8 to 11
 @code{Drive9RAMA000=1}, @code{Drive9RAMA000=0},
 @code{Drive10RAMA000=1}, @code{Drive10RAMA000=0},
 @code{Drive11RAMA000=1}, @code{Drive11RAMA000=0}).
+
+@findex -drive8roma7, +drive8roma7
+@findex -drive9roma7, +drive9roma7
+@findex -drive10roma7, +drive10roma7
+@findex -drive11roma7, +drive11roma7
+@item -drive8roma7, +drive8roma7
+@itemx -drive9roma7, +drive9roma7
+@itemx -drive10roma7, +drive10roma7
+@itemx -drive11roma7, +drive11roma7
+Enable/disable the ROM board with A7 switch (SpeedDOS 2.7) for drive 8 to 11
+(@code{Drive8ROMA7=1}, @code{Drive8ROMA7=0}, ...).
 
 @findex -drive8dd3, +drive8dd3
 @findex -drive9dd3, +drive9dd3

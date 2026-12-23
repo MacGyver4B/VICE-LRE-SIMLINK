@@ -235,6 +235,7 @@ void memieee_init(struct diskunit_context_s *drv, unsigned int type)
     case DRIVE_TYPE_8050:
     case DRIVE_TYPE_8250:
     case DRIVE_TYPE_9000:
+    case DRIVE_TYPE_8280:
         drv->cpu->pageone = drv->drive_ram;
         drivemem_set_func(cpud, 0x00, 0x02, drive_read_1001zero_ram, drive_store_1001zero_ram, NULL, drv->drive_ram, 0x000000fd);
         drivemem_set_func(cpud, 0x02, 0x04, drive_read_1001_io, drive_store_1001_io, drive_peek_1001_io, NULL, 0);

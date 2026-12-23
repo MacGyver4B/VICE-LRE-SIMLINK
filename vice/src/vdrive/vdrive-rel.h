@@ -46,6 +46,19 @@ struct vdrive_s;
 #define OFFSET_SUPER_POINTER 3
 #define SIDE_SUPER_MAX       126
 
+/* block kinds for the HD-DOS conversion */
+enum { REL_DATA, REL_SS, REL_SSS };
+
+/* Blocks as the REL and COPY code see them (CBM DOS layout, link track 0 =
+   end).  On HD-DOS images tracks are internally +1 and blocks converted;
+   on other images these are plain sector accesses. */
+int vdrive_rel_block_read(struct vdrive_s *vdrive, uint8_t *buf, unsigned int t, unsigned int s, int kind);
+int vdrive_rel_block_write(struct vdrive_s *vdrive, const uint8_t *buf, unsigned int t, unsigned int s, int kind);
+int vdrive_rel_block_alloc(struct vdrive_s *vdrive, unsigned int *t, unsigned int *s, int first);
+void vdrive_rel_block_free(struct vdrive_s *vdrive, unsigned int t, unsigned int s);
+unsigned int vdrive_rel_track_in(const struct vdrive_s *vdrive, unsigned int t);
+unsigned int vdrive_rel_track_out(const struct vdrive_s *vdrive, unsigned int t);
+
 void vdrive_rel_init(void);
 int vdrive_rel_open(struct vdrive_s *vdrive, unsigned int secondary, cbmdos_cmd_parse_plus_t *cmd_parse);
 int vdrive_rel_position(struct vdrive_s *vdrive, unsigned int channel, unsigned int rec_lo, unsigned int rec_hi, unsigned int position);

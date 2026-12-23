@@ -36,6 +36,7 @@
 #include "alarm.h"
 #include "attach.h"
 #include "cbmdos.h"
+#include "diskconstants.h"
 #include "diskimage.h"
 #include "drive-check.h"
 #include "drive.h"
@@ -49,7 +50,8 @@
 
 /* #define FDC_DEBUG */
 
-#define DOS_IS_90(type)  (type == DRIVE_TYPE_9000)
+/* the 8280 runs DOS 3.0 with the same controller interface as the D9090 */
+#define DOS_IS_90(type)  (type == DRIVE_TYPE_9000 || type == DRIVE_TYPE_8280)
 #define DOS_IS_80(type)  (type == DRIVE_TYPE_8050 || type == DRIVE_TYPE_8250 || type == DRIVE_TYPE_1001)
 #define DOS_IS_40(type)  (type == DRIVE_TYPE_4040)
 #define DOS_IS_30(type)  (type == DRIVE_TYPE_3040)
@@ -410,6 +412,27 @@ static uint8_t fdc_do_format_D90(unsigned int fnum, unsigned int dnr,
         ntracks = sysfdc->buffer[0x9a];
         nsectors = sysfdc->buffer[0x9d] << 5;
 
+        if (sysfdc->drive_type == DRIVE_TYPE_8280) {
+            /* the 8280 FDC formats the whole disk: tracks 0-76, two
+               sides, sectors 1-26 (side in bits 5-7 of the sector) */
+            unsigned int side, s;
+
+            memset(sector_data, 0, 256);
+            for (dadr.track = 0; dadr.track < 77; dadr.track++) {
+                for (side = 0; side < 2; side++) {
+                    for (s = 1; s <= 26; s++) {
+                        dadr.sector = (side << 5) | s;
+                        if (disk_image_write_sector(mech->image, sector_data, &dadr) < 0) {
+                            header[2] = dadr.track;
+                            header[3] = dadr.sector;
+                            return FDC_ERR_DCHECK;
+                        }
+                    }
+                }
+            }
+            return FDC_ERR_OK;
+        }
+
 #ifdef FDC_DEBUG
         log_message(fdc_log, "format command: ");
         log_message(fdc_log, "   tracks=%u, sectors=%u",
@@ -518,7 +541,7 @@ static uint8_t fdc_do_job_(unsigned int fnum, int buf,
             if (DOS_IS_90(sysfdc->drive_type)) {
                 rc = FDC_ERR_OK;
                 /* the HD fdc can transfer more than one block */
-                for (i = sysfdc->buffer[0xa0]; i>0; i--) {
+                for (i = (sysfdc->drive_type == DRIVE_TYPE_8280) ? 1 : sysfdc->buffer[0xa0]; i>0; i--) {
                     if (dadr.track > mech->image->tracks) {
                         /* save back the track/sector where the issue happened */
                         header[2] = dadr.track;
@@ -586,7 +609,7 @@ static uint8_t fdc_do_job_(unsigned int fnum, int buf,
                 }
                 rc = FDC_ERR_OK;
                 /* the HD fdc can transfer more than one block */
-                for (i = sysfdc->buffer[0xa0]; i>0; i--) {
+                for (i = (sysfdc->drive_type == DRIVE_TYPE_8280) ? 1 : sysfdc->buffer[0xa0]; i>0; i--) {
                     if (dadr.track > mech->image->tracks) {
                         /* save back the track/sector where the issue happened */
                         header[2] = dadr.track;
@@ -804,6 +827,13 @@ static void int_fdc(CLOCK offset, void *data)
             if (DOS_IS_80(sysfdc->drive_type)) {
                 drive->current_half_track = 2 * 38;
                 sysfdc->buffer[0] = 2;
+            } else if (sysfdc->drive_type == DRIVE_TYPE_8280) {
+                /* the directory track of the 8280, both drives */
+                drive->current_half_track = 2 * DIR_TRACK_8280;
+                if (diskunit_context[fnum]->drives[1] != NULL) {
+                    diskunit_context[fnum]->drives[1]->current_half_track = 2 * DIR_TRACK_8280;
+                }
+                sysfdc->buffer[0] = 2;
             } else if (DOS_IS_90(sysfdc->drive_type)) {
                 drive->current_half_track = 2 * (153/2);
                 sysfdc->buffer[0] = 2;
@@ -848,6 +878,23 @@ static void int_fdc(CLOCK offset, void *data)
                     sysfdc->buffer[0xea] = 1;
                     sysfdc->buffer[0xee] = 5; /* 3 for 4040, 5 for 8x50 */
                     sysfdc->buffer[0] = 3;    /* 5 for 4040, 3 for 8x50 */
+
+                    sysfdc->fdc_state = FDC_RUN;
+                    sysfdc->alarm_clk = rclk + 10000;
+                } else {
+                    sysfdc->alarm_clk = rclk + 2000;
+                }
+            } else if (sysfdc->drive_type == DRIVE_TYPE_8280) {
+                if (sysfdc->buffer[0] == 0) {
+                    /* values the 8280 FDC (ROM 300541, $F899) puts there:
+                       heads, sectors + 1 (sectors count from 1), last
+                       track, tracks */
+                    sysfdc->buffer[0x9d] = 2;
+                    sysfdc->buffer[0x9e] = 27;
+                    sysfdc->buffer[0x9a] = 76;
+                    sysfdc->buffer[0xa2] = 77;
+                    sysfdc->buffer[0xa0] = 1;
+                    sysfdc->buffer[0] = 1;
 
                     sysfdc->fdc_state = FDC_RUN;
                     sysfdc->alarm_clk = rclk + 10000;
@@ -1054,6 +1101,14 @@ int fdc_attach_image(disk_image_t *image, unsigned int unit, unsigned int drive)
 #endif
                 return -1;
         }
+    } else if (sysfdc->drive_type == DRIVE_TYPE_8280) {
+        switch (image->type) {
+            case DISK_IMAGE_TYPE_D8280:
+                disk_image_attach_log(image, fdc_log, unit, drive);
+                break;
+            default:
+                return -1;
+        }
     } else if (sysfdc->drive_type == DRIVE_TYPE_9000) {
         switch (image->type) {
             case DISK_IMAGE_TYPE_D90:
@@ -1120,6 +1175,14 @@ int fdc_detach_image(disk_image_t *image, unsigned int unit, unsigned int drive)
         switch (image->type) {
             case DISK_IMAGE_TYPE_D80:
             case DISK_IMAGE_TYPE_D82:
+                disk_image_detach_log(image, fdc_log, unit, drive);
+                break;
+            default:
+                return -1;
+        }
+    } else if (sysfdc->drive_type == DRIVE_TYPE_8280) {
+        switch (image->type) {
+            case DISK_IMAGE_TYPE_D8280:
                 disk_image_detach_log(image, fdc_log, unit, drive);
                 break;
             default:

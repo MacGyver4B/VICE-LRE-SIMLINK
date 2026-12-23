@@ -384,6 +384,15 @@ static int set_drive_rama(int val, void *param)
     return 0;
 }
 
+static int set_drive_rom_a7(int val, void *param)
+{
+    diskunit_context_t *unit = diskunit_context[vice_ptr_to_uint(param)];
+
+    unit->rom_a7_switch = val ? 1 : 0;
+    set_drive_ram(vice_ptr_to_uint(param));
+    return 0;
+}
+
 static const resource_string_t resources_string[] = {
     { "DosName1540", DRIVE_ROM1540_NAME, RES_EVENT_NO, NULL,
       /* FIXME: should be same but names may differ */
@@ -418,6 +427,8 @@ static resource_int_t res_drive[] = {
       NULL, set_drive_ram8, NULL },
     { NULL, 0, RES_EVENT_SAME, NULL,
       NULL, set_drive_rama, NULL },
+    { NULL, 0, RES_EVENT_SAME, NULL,
+      NULL, set_drive_rom_a7, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -449,6 +460,9 @@ int iec_resources_init(void)
         res_drive[4].name = lib_msprintf("Drive%iRAMA000", dnr + 8);
         res_drive[4].value_ptr = &(unit->drive_rama_enabled);
         res_drive[4].param = vice_uint_to_ptr(dnr);
+        res_drive[5].name = lib_msprintf("Drive%iROMA7", dnr + 8);
+        res_drive[5].value_ptr = &(unit->rom_a7_switch);
+        res_drive[5].param = vice_uint_to_ptr(dnr);
 
         if (resources_register_int(res_drive) < 0) {
             return -1;
@@ -459,6 +473,7 @@ int iec_resources_init(void)
         lib_free(res_drive[2].name);
         lib_free(res_drive[3].name);
         lib_free(res_drive[4].name);
+        lib_free(res_drive[5].name);
 
         res_string[0].name = lib_msprintf("Drive%iFixedSize", dnr + 8);
         res_string[0].value_ptr = &(unit->fixed_size_text);

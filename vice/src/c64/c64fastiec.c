@@ -75,9 +75,14 @@ int set_burst_mod(int mode, void *param)
     return 0;
 }
 
+static void ext_fast_host_write(uint8_t data);
+
 void c64fastiec_init(void)
 {
     srq_low = 0;
+
+    /* simlink: bytes of the external computer to the drives */
+    iecbus_ext_fast_host_write = ext_fast_host_write;
 }
 
 /* the CIA wired by the burst mod, if any */
@@ -201,6 +206,28 @@ void c64fastiec_cia_set_sp(cia_context_t *cia_context, CLOCK rclk, bool bit)
 /* whole bytes are not passed any more, the bits go over SRQ and DATA */
 void iec_fast_drive_write(uint8_t data, unsigned int dnr)
 {
+    /* simlink: the external computer only gets whole bytes */
+    if (diskunit_context[dnr]->fast_ser_dir) {
+        iecbus_ext_fast_drive_write(data, dnr);
+    }
+}
+
+/* simlink: a byte of the external computer goes into the shift register of
+   every drive receiving on the fast serial bus (byte wise, simlink has no
+   bit clock) */
+static void ext_fast_host_write(uint8_t data)
+{
+    unsigned int dnr;
+
+    for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
+        diskunit_context_t *unit = diskunit_context[dnr];
+        cia_context_t *dcia = drive_fast_cia(unit);
+
+        if (dcia != NULL) {
+            drive_catch_up_one_hook(unit, maincpu_clk);
+            ciacore_set_sdr(dcia, data);
+        }
+    }
 }
 
 void iec_fast_drive_direction(int direction, unsigned int dnr)

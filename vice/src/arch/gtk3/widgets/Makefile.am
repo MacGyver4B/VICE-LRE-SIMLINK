@@ -163,6 +163,7 @@ libwidgets_a_SOURCES = \
 	settings_monitor.c \
 	settings_netplay.c \
 	settings_petcolourgraphics.c \
+	settings_pethrt.c \
 	settings_petdww.c \
 	settings_pethre.c \
 	settings_petlre.c \
@@ -344,6 +345,7 @@ EXTRA_DIST = \
 	settings_monitor.h \
 	settings_netplay.h \
 	settings_petcolourgraphics.h \
+	settings_pethrt.h \
 	settings_petdww.h \
 	settings_pethre.h \
 	settings_petlre.h \

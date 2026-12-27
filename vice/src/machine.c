@@ -51,6 +51,7 @@
 #include "lib.h"
 #include "log.h"
 #include "machine-video.h"
+#include "kff2hle-ui.h"
 #include "machine.h"
 #include "maincpu.h"
 #include "mem.h"
@@ -592,3 +593,6 @@ int machine_common_cmdline_options_init(void)
         return cmdline_register_options(cmdline_options);
     }
 }
+
+/* Kung Fu Flash 2 (HLE): set by the module in the C64/C128 emulators */
+const kff2hle_ui_t *kff2hle_ui = NULL;

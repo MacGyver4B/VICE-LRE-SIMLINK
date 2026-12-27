@@ -408,6 +408,75 @@ static int disk_image_check_for_d82(disk_image_t *image)
     return 1;
 }
 
+/* CBM 8280: a .d83 file (older ones: .d82) with 77 tracks x 2 sides x 26 sectors.  The size
+   alone tells it apart from a 8250 D82.  Whether the disk is formatted is
+   checked when the drive reads the parameter block (track 0, sector 1). */
+static int disk_image_check_for_d8280(disk_image_t *image)
+{
+    fsimage_t *fsimage;
+
+    fsimage = image->media.fsimage;
+
+    if (archdep_file_size(fsimage->fd) != D8280_FILE_SIZE) {
+        return 0;
+    }
+
+    image->type = DISK_IMAGE_TYPE_D8280;
+    image->tracks = NUM_TRACKS_8280;        /* highest track, starts at 0 */
+    image->sectors = NUM_SIDES_8280 * 32;   /* sector byte range, side in bit 5 */
+    image->max_half_tracks = 0;
+
+    disk_image_check_log(image, "D83");
+    return 1;
+}
+
+/* HD-DOS images (8061/8062 floppy D61/D62, 8070 hard disk D70).  The size
+   alone is weak (DHD images can have nearly any size), so the volume label
+   on track 0, sector 1 must be valid ($FF $FF, type 1, number of surfaces
+   matching the size) or the start of the image must be empty (freshly
+   created, not yet formatted). */
+static int disk_image_check_for_hddos(disk_image_t *image)
+{
+    fsimage_t *fsimage = image->media.fsimage;
+    off_t blk = archdep_file_size(fsimage->fd);
+    unsigned int type, heads, tracks, i;
+    uint8_t buf[512];
+    const char *name;
+
+    if (blk == D61_FILE_SIZE) {
+        type = DISK_IMAGE_TYPE_D61; heads = 1; tracks = HD_FLOPPY_TRACKS - 1; name = "D61";
+    } else if (blk == D62_FILE_SIZE) {
+        type = DISK_IMAGE_TYPE_D62; heads = 2; tracks = HD_FLOPPY_TRACKS - 1; name = "D62";
+    } else if (blk > 0 && (blk % D70_FILE_SIZE_1) == 0 && blk / D70_FILE_SIZE_1 <= 4) {
+        type = DISK_IMAGE_TYPE_D70; heads = (unsigned int)(blk / D70_FILE_SIZE_1);
+        tracks = HD_DISK_CYLINDERS - 1; name = "D70";
+    } else {
+        return 0;
+    }
+
+    /* sectors 0 and 1 of track 0, head 0 are the first 512 bytes */
+    if (archdep_fseeko(fsimage->fd, 0, SEEK_SET)
+        || fread(buf, 512, 1, fsimage->fd) != 1) {
+        return 0;
+    }
+    if (!(buf[256] == 0xff && buf[257] == 0xff && buf[256 + HD_VOL_TYPE] == 1
+          && (buf[256 + HD_VOL_OPTIONS] & 7) == heads)) {
+        for (i = 0; i < 512; i++) {
+            if (buf[i]) {
+                return 0;
+            }
+        }
+    }
+
+    image->type = type;
+    image->tracks = tracks;             /* highest track, starts at 0 */
+    image->sectors = heads * 64;        /* sector byte range, head in bits 6-7 */
+    image->max_half_tracks = 0;
+
+    disk_image_check_log(image, name);
+    return 1;
+}
+
 #ifdef HAVE_X64_IMAGE
 static int disk_image_check_for_x64(disk_image_t *image)
 {
@@ -789,7 +858,9 @@ static int disk_image_check_for_d90(disk_image_t *image)
     image->type = DISK_IMAGE_TYPE_D90;
     image->max_half_tracks = 0;
 
-    disk_image_check_log(image, "D90");
+    /* D9060 images are named D60 (own extension .d60, older ones in a .d90
+       are recognised by their size) */
+    disk_image_check_log(image, (image->sectors == 4 * 32) ? "D60" : "D90");
     return 1;
 }
 
@@ -819,6 +890,9 @@ int fsimage_probe(disk_image_t *image)
     if (disk_image_check_for_d82(image)) {
         return 0;
     }
+    if (disk_image_check_for_d8280(image)) {
+        return 0;
+    }
     if (disk_image_check_for_p64(image)) {
         return 0;
     }
@@ -840,6 +914,9 @@ int fsimage_probe(disk_image_t *image)
         return 0;
     }
     if (disk_image_check_for_d90(image)) {
+        return 0;
+    }
+    if (disk_image_check_for_hddos(image)) {
         return 0;
     }
     if (disk_image_check_for_dhd(image)) {

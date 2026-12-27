@@ -30,6 +30,7 @@
 #include "drive.h"
 #include "drivetypes.h"
 #include "fdc.h"
+#include "hd806x.h"
 #include "ieee-cmdline-options.h"
 #include "ieee-resources.h"
 #include "ieee.h"
@@ -65,6 +66,7 @@ void ieee_drive_init(struct diskunit_context_s *drv)
     fdc_init(drv);
     riot1_init(drv);
     riot2_init(drv);
+    hd806x_init(drv);
 }
 
 void ieee_drive_shutdown(struct diskunit_context_s *drv)
@@ -72,6 +74,7 @@ void ieee_drive_shutdown(struct diskunit_context_s *drv)
     viacore_shutdown(drv->via1d2031);
     riotcore_shutdown(drv->riot1);
     riotcore_shutdown(drv->riot2);
+    hd806x_shutdown(drv);
 }
 
 void ieee_drive_reset(struct diskunit_context_s *drv)
@@ -92,10 +95,15 @@ void ieee_drive_reset(struct diskunit_context_s *drv)
         riotcore_disable(drv->riot1);
         riotcore_disable(drv->riot2);
     }
+    hd806x_reset(drv);
 }
 
 void ieee_drive_mem_init(struct diskunit_context_s *drv, unsigned int type)
 {
+    if (hd806x_is_type(type)) {
+        hd806x_mem_init(drv);
+        return;
+    }
     memieee_init(drv, type);
 }
 
@@ -108,6 +116,7 @@ void ieee_drive_setup_context(struct diskunit_context_s *drv)
     via1d2031_setup_context(drv);
     riot1_setup_context(drv);
     riot2_setup_context(drv);
+    hd806x_setup_context(drv);
 }
 
 /* test all ROMs for existence, size */
@@ -119,6 +128,9 @@ void ieee_drive_rom_probe(void)
     ieeerom_load_4040();
     ieeerom_load_1001();
     ieeerom_load_9000();
+    ieeerom_load_8280();
+    ieeerom_load_8062();
+    ieeerom_load_8070();
 }
 
 /* setup (=load) the ROM for a given disk unit nr */
@@ -180,11 +192,18 @@ int ieee_drive_snapshot_write(struct diskunit_context_s *ctxptr,
 
 int ieee_drive_image_attach(struct disk_image_s *image, unsigned int unit, unsigned int drive)
 {
+    /* HD-DOS images go to the 806x/8070 emulation */
+    if (hd806x_image_attach(image, unit, drive) == 0) {
+        return 0;
+    }
     return fdc_attach_image(image, unit, drive);
 }
 
 int ieee_drive_image_detach(struct disk_image_s *image, unsigned int unit, unsigned int drive)
 {
+    if (hd806x_image_detach(image, unit, drive) == 0) {
+        return 0;
+    }
     return fdc_detach_image(image, unit, drive);
 }
 
@@ -192,4 +211,5 @@ void ieee_drive_parallel_set_atn(int state, diskunit_context_t *drv)
 {
     via1d2031_set_atn(drv->via1d2031, state);
     riot2_set_atn(drv->riot2, state);
+    hd806x_set_atn(drv, state);
 }

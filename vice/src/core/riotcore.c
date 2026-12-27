@@ -295,6 +295,8 @@ uint8_t myriot_read_(riot_context_t *riot_context, uint16_t addr)
         }
 
         update_irq(riot_context, (uint8_t)(riot_context->r_irqfl & 0xbf));
+
+        return riot_context->last_read;
     }
     return 0xff;
 }

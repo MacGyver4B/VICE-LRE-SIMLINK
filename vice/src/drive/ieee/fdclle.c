@@ -60,6 +60,7 @@
 #include "diskimage.h"
 #include "drive.h"
 #include "drivetypes.h"
+#include "crc32.h"
 #include "fdclle.h"
 #include "lib.h"
 #include "log.h"
@@ -129,6 +130,7 @@ typedef struct gcr_track_s {
 typedef struct fdclle_mech_s {
     int motor;                  /* 1 = on */
     int stp;                    /* stepper phases */
+    int counts;                 /* counter stepper: counts since the last track */
     int cyl;                    /* 0 = track 1 */
     uint32_t angle;             /* of the disk, 0..TICKS_PER_TURN-1 */
     int wps_override;           /* -1 none, else forced value */
@@ -196,6 +198,7 @@ typedef struct fdclle_s {
     int drv_sel;                /* 6530 PB0 */
     int side;                   /* both heads of a drive select the same side */
     int single_sided;           /* 8050: 6530 PB6 = 1 */
+    int counter_stepper;        /* Micropolis: 0-1-2-3-0 is one track */
     const uint8_t *rom;
 
     fdclle_mech_t mech[2];      /* drive 0 and 1 */
@@ -205,6 +208,15 @@ static fdclle_t fdcl[NUM_DISK_UNITS];
 /* controller ROMs: 0 = 1001, 1 = 8050, 2 = 8250 */
 static uint8_t fdc_rom[3][FDCLLE_ROM_SIZE];
 static int fdc_rom_loaded[3] = { 0, 0, 0 };
+/* the stepper lines are a binary counter, four counts per track */
+static int fdc_rom_counter_stepper[3] = { 0, 0, 0 };
+
+/* controller ROMs for drives whose stepper lines count in binary
+   (CRC32 of the 1 KB 6530 ROM); the IRQ routine adds or subtracts one
+   per interrupt and moves the track number every fourth time */
+static const uint32_t counter_stepper_roms[] = {
+    0xbab998c9,     /* 901885-04, DOS 2.7 Micropolis */
+};
 
 static uint8_t gcr_rom[0x800];
 static int gcr_rom_loaded = 0;
@@ -273,6 +285,18 @@ int fdclle_load_rom(unsigned int type, const char *name)
     }
     memcpy(fdc_rom[n], buf, FDCLLE_ROM_SIZE);
     fdc_rom_loaded[n] = 1;
+    fdc_rom_counter_stepper[n] = 0;
+    {
+        uint32_t crc = crc32_buf((const char *)buf + 0x400, 0x400);
+        size_t k;
+
+        for (k = 0; k < sizeof counter_stepper_roms / sizeof counter_stepper_roms[0]; k++) {
+            if (crc == counter_stepper_roms[k]) {
+                fdc_rom_counter_stepper[n] = 1;
+                log_message(fdclle_log, "controller ROM `%s': Micropolis stepper.", name);
+            }
+        }
+    }
 
 
     if (!gcr_rom_loaded) {
@@ -655,6 +679,23 @@ static void stepper(fdclle_t *f, int d, int stp)
 
     if (!m->motor) {
         m->stp = stp;
+        return;
+    }
+    if (f->counter_stepper) {
+        /* counting up moves the head inwards */
+        if (stp == ((m->stp + 1) & 3)) {
+            m->counts++;
+        } else if (stp == ((m->stp - 1) & 3)) {
+            m->counts--;
+        }
+        m->stp = stp;
+        if (m->counts >= 4) {
+            m->counts = 0;
+            head_moved(f, d, m->cyl + 1);
+        } else if (m->counts <= -4) {
+            m->counts = 0;
+            head_moved(f, d, m->cyl - 1);
+        }
         return;
     }
     switch (m->stp) {
@@ -1687,6 +1728,7 @@ void fdclle_reset(diskunit_context_t *drv)
     n = rom_index(drv->type);   /* >= 0, checked by fdclle_active() */
     f->rom = fdc_rom[n];
     f->single_sided = (drv->type == DRIVE_TYPE_8050);
+    f->counter_stepper = fdc_rom_counter_stepper[n];
 
     memset(f->ram, 0, sizeof f->ram);
     f->m_pa = f->m_ddra = f->m_pb = f->m_ddrb = 0;

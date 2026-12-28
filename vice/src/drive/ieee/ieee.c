@@ -30,6 +30,7 @@
 #include "drive.h"
 #include "drivetypes.h"
 #include "fdc.h"
+#include "fdclle.h"
 #include "ieee-cmdline-options.h"
 #include "ieee-resources.h"
 #include "ieee.h"
@@ -63,6 +64,7 @@ void ieee_drive_init(struct diskunit_context_s *drv)
     ieeerom_init();
     via1d2031_init(drv);
     fdc_init(drv);
+    fdclle_init(drv);
     riot1_init(drv);
     riot2_init(drv);
 }
@@ -72,6 +74,7 @@ void ieee_drive_shutdown(struct diskunit_context_s *drv)
     viacore_shutdown(drv->via1d2031);
     riotcore_shutdown(drv->riot1);
     riotcore_shutdown(drv->riot2);
+    fdclle_shutdown(drv);
 }
 
 void ieee_drive_reset(struct diskunit_context_s *drv)
@@ -84,6 +87,7 @@ void ieee_drive_reset(struct diskunit_context_s *drv)
 
     if (drive_check_old(drv->type)) {
         fdc_reset(drv->mynumber, drv->type);
+        fdclle_reset(drv);
         riotcore_reset(drv->riot1);
         riotcore_reset(drv->riot2);
     } else {

@@ -319,6 +319,12 @@ static uint8_t fdc_format_tracks_D80(unsigned int fnum, unsigned int dnr,
     if (mech->image->read_only) {
         return FDC_ERR_WPROT;
     }
+    /* a D80 image has only one side and cannot become a D82; like a disk
+       without a second side the controller finds no sync. Fail before
+       anything is written instead of leaving a half formatted disk */
+    if (ntracks > 77 && mech->image->type != DISK_IMAGE_TYPE_D82) {
+        return FDC_ERR_SYNC;
+    }
 
     memset(sector_data, 0, 256);
 

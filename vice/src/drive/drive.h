@@ -220,8 +220,9 @@
 #define DRIVE_PC_FORMEL64 3  /* formel 64 cartridge */
 #define DRIVE_PC_21SEC_BACKUP 4  /* 21 second backup userport cable */
 #define DRIVE_PC_MS_PIA   5  /* Multi-Speeder: 6821 PIA wired to the userport */
+#define DRIVE_PC_SFD      6  /* userport adapter of the IEC-IEEE cable (SFD 1001) */
 
-#define DRIVE_PC_NUM 6
+#define DRIVE_PC_NUM 7
 
 #define DRIVE_RPM_ONE                    100        /* 1 RPM */
 #define DRIVE_RPM_MAX                  34000        /* 340 RPM */

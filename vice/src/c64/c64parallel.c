@@ -40,6 +40,7 @@
 #include "joyport.h"
 #include "log.h"
 #include "maincpu.h"
+#include "parallel.h"
 #include "types.h"
 #include "userport.h"
 #include "via.h"
@@ -134,7 +135,96 @@ static const int portmap[DRIVE_PC_NUM] = {
     PC_PORT_FORMEL64, /* DRIVE_PC_FORMEL64 */
     PC_PORT_STANDARD, /* DRIVE_PC_21SEC_BACKUP */
     PC_PORT_STANDARD, /* DRIVE_PC_MS_PIA */
+    PC_PORT_STANDARD, /* DRIVE_PC_SFD */
 };
+
+/*
+Userport adapter of the IEC-IEEE cable (DRIVE_PC_SFD), for an SFD 1001 with
+an IEC DOS and a parallel transfer like MeGALoDOS V12 ("XQ"/"XZ")
+
+User port   IEEE-488
+ C-L, PB0-7  DIO1-8   direct
+ 8, PC2      EOI      7474 /PRE; /Q -> 7407 -> EOI (set = EOI low)
+ B, FLAG2    NDAC     7407; NDAC low also clears the 7474 (/CLR)
+
+ATN, CLK and DATA go through the IEC-IEEE cable (IECIEEECable).
+*/
+
+static int sfd_adapter_used(void)
+{
+    unsigned int dnr;
+
+    for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
+        if (diskunit_context[dnr]->enable
+            && diskunit_context[dnr]->parallel_cable == DRIVE_PC_SFD) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int sfd_flipflop = 0;    /* 7474 set: EOI low */
+static int sfd_ndac_low = 0;
+static int sfd_warnings = 0;
+
+static void sfd_set_flipflop(int set)
+{
+    if (set != sfd_flipflop) {
+        sfd_flipflop = set;
+        if (set) {
+            parallel_set_eoi(PARALLEL_IECCABLE);
+        } else {
+            parallel_clr_eoi((uint8_t)~PARALLEL_IECCABLE);
+        }
+    }
+}
+
+/* the C64 drives the data lines of the IEEE-488 bus as PARALLEL_CPU */
+static int sfd_bus_driven = 0;
+
+static void sfd_set_bus(uint8_t data)
+{
+    if (sfd_adapter_used()) {
+        parallel_cpu_set_bus(data);
+        sfd_bus_driven = 1;
+    } else if (sfd_bus_driven) {
+        parallel_cpu_set_bus(0xff);
+        sfd_bus_driven = 0;
+    }
+}
+
+static void sfd_pc2(void)
+{
+    if (sfd_ndac_low) {
+        /* /CLR wins, the pulse is lost. Normal during the detection under
+           ATN, a timing error during the transfer itself */
+        if (!parallel_atn && sfd_warnings < 10) {
+            sfd_warnings++;
+            log_warning(LOG_DEFAULT, "SFD userport adapter: PC2 while NDAC is low, pulse lost");
+        }
+        return;
+    }
+    sfd_set_flipflop(1);
+}
+
+static void sfd_after(uint8_t who, int line)
+{
+    int low;
+
+    if (!(line & PARALLEL_LINE_NDAC)) {
+        return;
+    }
+    low = (parallel_ndac & (uint8_t)~PARALLEL_IECCABLE) ? 1 : 0;
+    if (low != sfd_ndac_low) {
+        sfd_ndac_low = low;
+        if (low && sfd_adapter_used()) {
+            sfd_set_flipflop(0);
+            ciacore_set_flag(machine_context.cia2);
+        }
+    }
+}
+
+static const parallel_listener_t sfd_listener = { NULL, sfd_after };
 
 static uint8_t parallel_cable_value(int type)
 {
@@ -146,7 +236,10 @@ static uint8_t parallel_cable_value(int type)
 
     for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
         if (diskunit_context[dnr]->enable && diskunit_context[dnr]->parallel_cable) {
-            if (portmap[diskunit_context[dnr]->parallel_cable] == (int)port) {
+            if (diskunit_context[dnr]->parallel_cable == DRIVE_PC_SFD) {
+                /* data lines of the IEEE-488 bus */
+                val &= parallel_bus;
+            } else if (portmap[diskunit_context[dnr]->parallel_cable] == (int)port) {
                 val &= parallel_cable_drive_value[dnr];
             }
         }
@@ -210,6 +303,7 @@ static uint8_t userport_par_cable_read_pbx(uint8_t orig)
 
 int parallel_cable_cpu_resources_init(void)
 {
+    parallel_listener_add(&sfd_listener);
     return userport_device_register(USERPORT_DEVICE_DRIVE_PAR_CABLE, &par_cable_device);
 }
 
@@ -289,6 +383,9 @@ void parallel_cable_cpu_write(int type, uint8_t data)
     parallel_cable_cpu_execute(type);
 
     parallel_cable_cpu_value[port] = data;
+    if (port == PC_PORT_STANDARD) {
+        sfd_set_bus(data);
+    }
 
     DBG(("PARCABLE (%d:%d) CPU W DATA %02x", type, port, data));
 }
@@ -332,6 +429,9 @@ void parallel_cable_cpu_pulse(int type)
                     break;
                 case DRIVE_PC_21SEC_BACKUP:
                     /* do nothing */
+                    break;
+                case DRIVE_PC_SFD:
+                    sfd_pc2();
                     break;
                 default:
                     if (unit->type == DRIVE_TYPE_1570 ||

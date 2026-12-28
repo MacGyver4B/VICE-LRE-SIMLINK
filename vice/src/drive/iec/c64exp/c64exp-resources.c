@@ -86,6 +86,7 @@ static int set_drive_parallel_cable(int val, void *param)
         case DRIVE_PC_FORMEL64:
         case DRIVE_PC_21SEC_BACKUP:
         case DRIVE_PC_MS_PIA:
+        case DRIVE_PC_SFD:
             break;
         default:
             return -1;

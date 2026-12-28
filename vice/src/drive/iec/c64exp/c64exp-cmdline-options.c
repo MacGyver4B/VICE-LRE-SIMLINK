@@ -75,7 +75,7 @@ static cmdline_option_t cmd_drive[] =
 {
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
-      "<Type>", "Set parallel cable type (0: none, 1: standard, 2: Dolphin DOS 3, 3: Formel 64, 4: 21sec Backup, 5: Multi-Speeder PIA)" },
+      "<Type>", "Set parallel cable type (0: none, 1: standard, 2: Dolphin DOS 3, 3: Formel 64, 4: 21sec Backup, 5: Multi-Speeder PIA, 6: userport adapter for an IEEE-488 drive at -iecieeecable)" },
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, NULL, (void *)1,
       NULL, "Enable Professional DOS" },

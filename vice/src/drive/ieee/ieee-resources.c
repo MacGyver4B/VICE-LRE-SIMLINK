@@ -210,7 +210,7 @@ static const resource_string_t resources_string[] = {
       &fdc_rom_name_8250, set_fdc_rom_name_8250, NULL },
     { "FDCName2040", "fdc2040-901466-01.bin", RES_EVENT_NO, NULL,
       &fdc_rom_name_2040, set_fdc_rom_name_2040, NULL },
-    { "FDCName3040", "fdc3040-901466-02.bin", RES_EVENT_NO, NULL,
+    { "FDCName3040", "fdc3040-901466-04.bin", RES_EVENT_NO, NULL,
       &fdc_rom_name_3040, set_fdc_rom_name_3040, NULL },
     { "FDCName4040", "fdc4040-901466-04.bin", RES_EVENT_NO, NULL,
       &fdc_rom_name_4040, set_fdc_rom_name_4040, NULL },

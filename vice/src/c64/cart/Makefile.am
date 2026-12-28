@@ -231,6 +231,8 @@ libc64cart_a_SOURCES = \
 	uc2.h \
 	warpspeed.c \
 	warpspeed.h \
+	waw-ieee488.c \
+	waw-ieee488.h \
 	westermann.c \
 	westermann.h \
 	zaxxon.c \

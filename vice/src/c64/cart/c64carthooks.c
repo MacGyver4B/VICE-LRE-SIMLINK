@@ -160,6 +160,7 @@
 #include "ethernetcart.h"
 #endif
 #include "warpspeed.h"
+#include "waw-ieee488.h"
 #include "westermann.h"
 #include "zaxxon.h"
 #include "zippcode48.h"
@@ -531,6 +532,7 @@ int cart_cmdline_options_init(void)
 #endif
         || digimax_cmdline_options_init() < 0
         || ds12c887rtc_cmdline_options_init() < 0
+        || waw_ieee488_cmdline_options_init() < 0
         || georam_cmdline_options_init() < 0
         || reu_cmdline_options_init() < 0
         || sfx_soundexpander_cmdline_options_init() < 0
@@ -595,6 +597,7 @@ int cart_resources_init(void)
         /* "IO Slot" */
         || digimax_resources_init() < 0
         || ds12c887rtc_resources_init() < 0
+        || waw_ieee488_resources_init() < 0
         || georam_resources_init() < 0
 #ifdef HAVE_MIDI
         || c64_midi_resources_init() < 0
@@ -648,6 +651,7 @@ void cart_resources_shutdown(void)
     /* "IO Slot" */
     digimax_resources_shutdown();
     ds12c887rtc_resources_shutdown();
+    waw_ieee488_resources_shutdown();
     georam_resources_shutdown();
 #ifdef HAVE_MIDI
     midi_resources_shutdown();
@@ -2440,6 +2444,7 @@ void cartridge_reset(void)
     if (ds12c887rtc_cart_enabled()) {
         ds12c887rtc_reset();
     }
+    waw_ieee488_reset();
     if (georam_cart_enabled()) {
         georam_reset();
     }

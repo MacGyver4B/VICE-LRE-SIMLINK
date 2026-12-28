@@ -40,23 +40,26 @@
 #include "waw-ieee488.h"
 
 /*
-    WAW IEEE-488 interface
+    WAW IEEE-488 interface (schematic: "IEC64" rev 1.2, Dirk Wouters)
 
-    A 6821 PIA at $DE5C-$DE5F and no ROM; the driver is in a replacement
-    KERNAL such as MeGALoDOS-IEEE.
+    A 6821 PIA selected by /IO1 only, so it is mirrored every 4 bytes in
+    $DE00-$DEFF. The MeGALoDOS-IEEE KERNAL uses $DE5C-$DE5F.
 
-    $DE5C  PA0-7  data (bus level)
-    $DE5D  CA2    ATN (low = active)
-    $DE5E  PB7    NDAC
-           PB6    NRFD
-           PB5    DAV
-           PB4    EOI
-    $DE5F  CB2    ATN (low = active)
+    +0  PA0-7  data (bus level)
+    +1  CA2    ATN (low = active), CA1 not connected
+    +2  PB7    NDAC
+        PB6    NRFD
+        PB5    DAV
+        PB4    EOI
+        PB3    SRQ
+        PB0-2  DIP switches, open = high
+    +3  CB1, CB2 not connected
 
-    This was worked out from the MeGALoDOS-IEEE KERNAL, not from a schematic.
-    That KERNAL always switches CA2 and CB2 together, so it is not known which
-    of the two is ATN; CB2 is used here. The interrupt inputs, IFC and REN are
-    not emulated, the KERNAL does not use them.
+    IFC is connected to the C64 reset line and REN to ground. The interrupt
+    outputs are not connected.
+
+    Not emulated: SRQ (always high), the switches (always open) and the socket
+    for a replacement KERNAL; use -kernal for that.
 */
 
 #define PB_EOI  0x10
@@ -85,8 +88,8 @@ static void waw_update_bus(void)
     parallel_cpu_set_ndac((uint8_t)(low & PB_NDAC));
     parallel_cpu_set_nrfd((uint8_t)(low & PB_NRFD));
     parallel_cpu_set_dav((uint8_t)(low & PB_DAV));
-    /* CB2 as output, set by bit 3 of the control register */
-    parallel_cpu_set_atn((uint8_t)((waw_cr[1] & 0x38) == 0x30));
+    /* CA2 as output, set by bit 3 of the control register */
+    parallel_cpu_set_atn((uint8_t)((waw_cr[0] & 0x38) == 0x30));
 }
 
 static void waw_store(uint16_t addr, uint8_t byte)
@@ -155,7 +158,7 @@ static io_source_t waw_device = {
     "WAW IEEE-488",       /* name of the device */
     IO_DETACH_RESOURCE,   /* use resource to detach the device when involved in a read-collision */
     "WAWIEEE488",         /* resource to set to '0' */
-    0xde5c, 0xde5f, 0x03, /* range for the device, regs: $de5c-$de5f */
+    0xde00, 0xdeff, 0x03, /* range for the device, regs: $de00-$de03 */
     1,                    /* read is always valid */
     waw_store,            /* store function */
     NULL,                 /* NO poke function */
@@ -165,7 +168,7 @@ static io_source_t waw_device = {
     IO_CART_ID_NONE,      /* not a cartridge */
     IO_PRIO_NORMAL,       /* normal priority, device read needs to be checked for collisions */
     0,                    /* insertion order, gets filled in by the registration function */
-    IO_MIRROR_NONE        /* NO mirroring */
+    IO_MIRROR_MASK        /* mirrored every 4 bytes */
 };
 
 static io_source_list_t *waw_list_item = NULL;
@@ -227,7 +230,7 @@ static const cmdline_option_t cmdline_options[] =
 {
     { "-wawieee488", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, "WAWIEEE488", (resource_value_t)1,
-      NULL, "Enable the WAW IEEE-488 interface ($DE5C-$DE5F, needs a KERNAL with a driver)" },
+      NULL, "Enable the WAW IEEE-488 interface ($DE00-$DEFF, needs a KERNAL with a driver)" },
     { "+wawieee488", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, "WAWIEEE488", (resource_value_t)0,
       NULL, "Disable the WAW IEEE-488 interface" },

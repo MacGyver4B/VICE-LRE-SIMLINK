@@ -130,6 +130,7 @@
 #include "settings_monitor.h"
 #include "settings_netplay.h"
 #include "settings_petcolourgraphics.h"
+#include "settings_pethrt.h"     /* HRT Super-Res (branch hrt) */
 #include "settings_petdww.h"
 #include "settings_pethre.h"
 #include "settings_petlre.h"
@@ -860,6 +861,10 @@ static ui_settings_tree_node_t pet_io_extensions[] = {
     { "PET Colour graphics",
       "pet-colour",
       settings_petcolourgraphics_widget_create, NULL },
+    /* HRT Super-Res (branch hrt) */
+    { "PET HRT Super-Res graphics",
+      "pet-hrt",
+      settings_pethrt_widget_create, NULL },
     { "PET DWW hi-res graphics",
       "pet-dww",
       settings_petdww_widget_create, NULL },

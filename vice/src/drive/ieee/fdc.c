@@ -1129,9 +1129,7 @@ int fdc_attach_image(disk_image_t *image, unsigned int unit, unsigned int drive)
 
     mech->wps_change += 2;
     mech->image = image;
-    if (sysfdc->drive_type == DRIVE_TYPE_1001 && drive == 0) {
-        fdclle_attach_image(image, unit - DRIVE_UNIT_MIN);
-    }
+    fdclle_attach_image(image, unit - DRIVE_UNIT_MIN, drive);
     return 0;
 }
 
@@ -1194,9 +1192,7 @@ int fdc_detach_image(disk_image_t *image, unsigned int unit, unsigned int drive)
     }
 
     mech->wps_change += 2;
-    if (sysfdc->drive_type == DRIVE_TYPE_1001 && drive == 0) {
-        fdclle_detach_image(image, unit - DRIVE_UNIT_MIN);
-    }
+    fdclle_detach_image(image, unit - DRIVE_UNIT_MIN, drive);
     mech->image = NULL;
     return 0;
 }

@@ -125,6 +125,18 @@ typedef struct gcr_track_s {
     int dirty;
 } gcr_track_t;
 
+/* one drive mechanism with its disk */
+typedef struct fdclle_mech_s {
+    int motor;                  /* 1 = on */
+    int stp;                    /* stepper phases */
+    int cyl;                    /* 0 = track 1 */
+    uint32_t angle;             /* of the disk, 0..TICKS_PER_TURN-1 */
+    int wps_override;           /* -1 none, else forced value */
+    CLOCK wps_until;
+    struct disk_image_s *image;
+    gcr_track_t trk[NUM_SIDES][NUM_CYL];
+} fdclle_mech_t;
+
 typedef struct fdclle_s {
     diskunit_context_t *drv;
     alarm_t *alarm;
@@ -162,7 +174,6 @@ typedef struct fdclle_s {
     /* read/write logic */
     CLOCK e_clk;                /* engine is up to this CPU clock */
     unsigned int e_ticks;       /* 6 MHz ticks towards the next bit */
-    uint32_t angle;             /* 0..TICKS_PER_TURN-1 */
     unsigned int bitpos;        /* bit under the head */
     int bitpos_valid;           /* 0: take it from the angle */
     uint16_t shift_reg;
@@ -182,23 +193,19 @@ typedef struct fdclle_s {
     int rw_sel;
     int odd_hd;
     uint8_t pi;
-    int motor;                  /* 1 = on */
-    int stp;                    /* stepper phases of drive 0 */
+    int drv_sel;                /* 6530 PB0 */
+    int side;                   /* both heads of a drive select the same side */
+    int single_sided;           /* 8050: 6530 PB6 = 1 */
+    const uint8_t *rom;
 
-    /* mechanics */
-    int cyl;                    /* 0 = track 1 */
-    int side;
-    int wps_override;           /* -1 none, else forced value */
-    CLOCK wps_until;
-
-    /* disk */
-    struct disk_image_s *image;
-    gcr_track_t trk[NUM_SIDES][NUM_CYL];
+    fdclle_mech_t mech[2];      /* drive 0 and 1 */
 } fdclle_t;
 
 static fdclle_t fdcl[NUM_DISK_UNITS];
-static uint8_t fdc_rom[FDCLLE_ROM_SIZE];
-static int fdc_rom_loaded = 0;
+/* controller ROMs: 0 = 1001, 1 = 8050, 2 = 8250 */
+static uint8_t fdc_rom[3][FDCLLE_ROM_SIZE];
+static int fdc_rom_loaded[3] = { 0, 0, 0 };
+
 static uint8_t gcr_rom[0x800];
 static int gcr_rom_loaded = 0;
 static log_t fdclle_log = LOG_DEFAULT;
@@ -206,25 +213,67 @@ static log_t fdclle_log = LOG_DEFAULT;
 /* ------------------------------------------------------------------------- */
 /* ROMs */
 
-int fdclle_load_rom(const char *name)
+/* all bytes the same */
+static int is_filler(const uint8_t *p, size_t len)
+{
+    size_t k;
+
+    for (k = 1; k < len; k++) {
+        if (p[k] != p[0]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int rom_index(unsigned int type)
+{
+    switch (type) {
+        case DRIVE_TYPE_1001:
+            return 0;
+        case DRIVE_TYPE_8050:
+            return 1;
+        case DRIVE_TYPE_8250:
+            return 2;
+        default:
+            return -1;
+    }
+}
+
+int fdclle_load_rom(unsigned int type, const char *name)
 {
     uint8_t buf[FDCLLE_ROM_SIZE];
     int len;
+    int n = rom_index(type);
 
-    fdc_rom_loaded = 0;
+    if (n < 0) {
+        return -1;
+    }
+    fdc_rom_loaded[n] = 0;
     if (name == NULL || *name == 0) {
         return 0;
     }
     len = sysfile_load(name, "DRIVES", buf, 0x400, FDCLLE_ROM_SIZE);
     if (len < 0) {
-        log_warning(fdclle_log, "1001 controller ROM `%s' not found, controller emulated at job level.", name);
+        log_message(fdclle_log, "controller ROM `%s' not found, controller emulated at job level.", name);
         return 0;
     }
+    /* sysfile_load puts a 1 KB ROM (in the 6530 at $1c00) at the end;
+       mirror it into the lower half */
     if (len == 0x400) {
-        memcpy(buf + 0x400, buf, 0x400);
+        memcpy(buf, buf + 0x400, 0x400);
     }
-    memcpy(fdc_rom, buf, FDCLLE_ROM_SIZE);
-    fdc_rom_loaded = 1;
+    /* three ROM variants: the 1 KB ROM inside the 6530, a 2 KB 2716
+       (SFD 1001, Speedos) and the 2316 of the 8250 LP, of which only
+       1 KB is connected; its dump (251474-01B) has the code in the
+       lower half and a single filler byte above */
+    if (len == FDCLLE_ROM_SIZE && is_filler(buf + 0x400, 0x400)) {
+        memcpy(buf + 0x400, buf, 0x400);
+        log_message(fdclle_log, "controller ROM `%s': only the lower 1 KB is used.", name);
+    }
+    memcpy(fdc_rom[n], buf, FDCLLE_ROM_SIZE);
+    fdc_rom_loaded[n] = 1;
+
 
     if (!gcr_rom_loaded) {
         if (sysfile_load("gcr-901467.bin", "DRIVES", gcr_rom, 0x800, 0x800) >= 0) {
@@ -238,8 +287,9 @@ int fdclle_load_rom(const char *name)
 
 int fdclle_active(diskunit_context_t *drv)
 {
-    return fdc_rom_loaded && gcr_rom_loaded
-           && drv->type == DRIVE_TYPE_1001
+    int n = rom_index(drv->type);
+
+    return n >= 0 && fdc_rom_loaded[n] && gcr_rom_loaded
            && drv->drives[0]->true_emulation;
 }
 
@@ -295,30 +345,30 @@ static void put_bit(gcr_track_t *t, unsigned int n, int b)
     }
 }
 
-static void free_tracks(fdclle_t *f)
+static void free_tracks(fdclle_mech_t *m)
 {
     int s, c;
 
     for (s = 0; s < NUM_SIDES; s++) {
         for (c = 0; c < NUM_CYL; c++) {
-            lib_free(f->trk[s][c].data);
-            f->trk[s][c].data = NULL;
-            f->trk[s][c].bits = 0;
-            f->trk[s][c].dirty = 0;
+            lib_free(m->trk[s][c].data);
+            m->trk[s][c].data = NULL;
+            m->trk[s][c].bits = 0;
+            m->trk[s][c].dirty = 0;
         }
     }
 }
 
-static void build_tracks(fdclle_t *f)
+static void build_tracks(fdclle_mech_t *m)
 {
-    struct disk_image_s *img = f->image;
+    struct disk_image_s *img = m->image;
     uint8_t sec[256];
     uint8_t id1 = 0, id2 = 0;
     int sides, s, c;
     uint32_t skew0 = 0;         /* angle of side 0 of the cylinder */
     disk_addr_t dadr;
 
-    free_tracks(f);
+    free_tracks(m);
     if (img == NULL) {
         return;
     }
@@ -336,7 +386,7 @@ static void build_tracks(fdclle_t *f)
             skew0 = (skew0 + step_skew[track_zone((unsigned int)c + 1)]) % 100000u;
         }
         for (s = 0; s < sides; s++) {
-            gcr_track_t *t = &f->trk[s][c];
+            gcr_track_t *t = &m->trk[s][c];
             int zone = track_zone((unsigned int)c + 1);
             unsigned int ns = zone_sectors(zone);
             /* bits per turn at the bit clock of the zone, 6 MHz / (16 - zone) */
@@ -451,14 +501,17 @@ static int find_sync(const gcr_track_t *t, unsigned int start, unsigned int *aft
 }
 
 /* decode a changed track back into the image */
-static void flush_track(fdclle_t *f, int s, int c)
+/* bits of a sector with header, gaps and data block (zone 0, generous) */
+#define SECTOR_SCAN_EXTRA 4000
+
+static void flush_track(fdclle_mech_t *m, int s, int c)
 {
-    gcr_track_t *t = &f->trk[s][c];
+    gcr_track_t *t = &m->trk[s][c];
     unsigned int pos = 0, scanned = 0, after;
     unsigned int logtrk = (unsigned int)(1 + c + s * CYL_TRACKS);
     int last_sector = -1;
 
-    if (t->data == NULL || !t->dirty || f->image == NULL) {
+    if (t->data == NULL || !t->dirty || m->image == NULL) {
         return;
     }
     t->dirty = 0;
@@ -480,11 +533,14 @@ static void flush_track(fdclle_t *f, int s, int c)
         }
     }
 #endif
-    if (f->image->read_only) {
+    if (m->image->read_only) {
         return;
     }
 
-    while (scanned < t->bits) {
+    /* one turn plus one sector, so that a sector whose header lies
+       before the end of the ring and whose data block lies after it
+       is decoded too */
+    while (scanned < t->bits + SECTOR_SCAN_EXTRA) {
         int n = find_sync(t, pos, &after);
         int b;
 
@@ -516,7 +572,7 @@ static void flush_track(fdclle_t *f, int s, int c)
             if (ok && read_gcr_byte(t, pos + 10 + 2560) == chk) {
                 dadr.track = logtrk;
                 dadr.sector = (unsigned int)last_sector;
-                disk_image_write_sector(f->image, buf, &dadr);
+                disk_image_write_sector(m->image, buf, &dadr);
             }
             last_sector = -1;
         }
@@ -525,13 +581,13 @@ static void flush_track(fdclle_t *f, int s, int c)
     }
 }
 
-static void flush_all(fdclle_t *f)
+static void flush_all(fdclle_mech_t *m)
 {
     int s, c;
 
     for (s = 0; s < NUM_SIDES; s++) {
         for (c = 0; c < NUM_CYL; c++) {
-            flush_track(f, s, c);
+            flush_track(m, s, c);
         }
     }
 }
@@ -541,60 +597,93 @@ static void flush_all(fdclle_t *f)
 
 static gcr_track_t *cur_track(fdclle_t *f)
 {
-    gcr_track_t *t = &f->trk[f->side][f->cyl];
+    fdclle_mech_t *m = &f->mech[f->drv_sel];
+    gcr_track_t *t = &m->trk[f->side][m->cyl];
 
     return t->data ? t : NULL;
 }
 
-static void head_moved(fdclle_t *f, int newcyl, int newside)
+static void show_track(fdclle_t *f, int d)
 {
+    drive_t *drive = f->drv->drives[d];
+
+    if (drive != NULL) {
+        drive->current_half_track = (unsigned int)(2 * (f->mech[d].cyl + 1 + f->side * CYL_TRACKS));
+    }
+}
+
+static void head_moved(fdclle_t *f, int d, int newcyl)
+{
+    fdclle_mech_t *m = &f->mech[d];
+
     if (newcyl < 0) {
         newcyl = 0;
     }
     if (newcyl >= NUM_CYL) {
         newcyl = NUM_CYL - 1;
     }
-    if (newcyl != f->cyl || newside != f->side) {
-        flush_track(f, f->side, f->cyl);
-        f->cyl = newcyl;
+    if (newcyl != m->cyl) {
+        flush_track(m, f->side, m->cyl);
+        m->cyl = newcyl;
+        if (d == f->drv_sel) {
+            f->bitpos_valid = 0;
+        }
+        show_track(f, d);
+    }
+}
+
+static void side_changed(fdclle_t *f, int newside)
+{
+    int d;
+
+    if (newside != f->side) {
+        for (d = 0; d < 2; d++) {
+            flush_track(&f->mech[d], f->side, f->mech[d].cyl);
+        }
         f->side = newside;
         f->bitpos_valid = 0;
-        f->drv->drives[0]->current_half_track = (unsigned int)(2 * (f->cyl + 1 + f->side * CYL_TRACKS));
+        for (d = 0; d < 2; d++) {
+            show_track(f, d);
+        }
     }
 }
 
-static void stepper(fdclle_t *f, int stp)
+static void stepper(fdclle_t *f, int d, int stp)
 {
-    int d = 0;
+    fdclle_mech_t *m = &f->mech[d];
+    int dir = 0;
 
-    if (!f->motor) {
-        f->stp = stp;
+    if (!m->motor) {
+        m->stp = stp;
         return;
     }
-    switch (f->stp) {
-        case 0: d = (stp == 1) ? 1 : (stp == 2) ? -1 : 0; break;
-        case 1: d = (stp == 3) ? 1 : (stp == 0) ? -1 : 0; break;
-        case 2: d = (stp == 0) ? 1 : (stp == 3) ? -1 : 0; break;
-        case 3: d = (stp == 2) ? 1 : (stp == 1) ? -1 : 0; break;
+    switch (m->stp) {
+        case 0: dir = (stp == 1) ? 1 : (stp == 2) ? -1 : 0; break;
+        case 1: dir = (stp == 3) ? 1 : (stp == 0) ? -1 : 0; break;
+        case 2: dir = (stp == 0) ? 1 : (stp == 3) ? -1 : 0; break;
+        case 3: dir = (stp == 2) ? 1 : (stp == 1) ? -1 : 0; break;
     }
-    f->stp = stp;
-    if (d) {
-        head_moved(f, f->cyl + d, f->side);
+    m->stp = stp;
+    if (dir) {
+        head_moved(f, d, m->cyl + dir);
     }
 }
 
+/* write protect switch of the selected drive */
 static int wps_now(fdclle_t *f)
 {
-    if (f->wps_override >= 0) {
-        if (f->clk < f->wps_until) {
-            return f->wps_override;
+    fdclle_mech_t *m = &f->mech[f->drv_sel];
+
+    if (m->wps_override >= 0) {
+        if (f->clk < m->wps_until) {
+            return m->wps_override;
         }
-        f->wps_override = -1;
+        m->wps_override = -1;
     }
-    if (f->image == NULL) {
+    if (m->image == NULL) {
         return 0;
     }
-    return f->image->read_only ? 1 : 0;
+    return m->image->read_only ? 1 : 0;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -620,14 +709,14 @@ static void engine_bit(fdclle_t *f)
                 p = 0;
             }
         } else {
-            p = (unsigned int)(((uint64_t)f->angle * t->bits) / TICKS_PER_TURN);
+            p = (unsigned int)(((uint64_t)f->mech[f->drv_sel].angle * t->bits) / TICKS_PER_TURN);
             f->bitpos_valid = (t->zone == f->ds);
         }
         f->bitpos = p;
 
         if (f->rw_sel) {
             bit = get_bit(t, p);
-        } else if (!wps_now(f) && f->motor) {
+        } else if (!wps_now(f) && f->mech[f->drv_sel].motor) {
             put_bit(t, p, (f->shift_reg_write >> 9) & 1);
             t->dirty = 1;
         }
@@ -685,13 +774,19 @@ static void engine_bit(fdclle_t *f)
 static void engine_run(fdclle_t *f, CLOCK c)
 {
     while (f->e_clk < c) {
+        int d;
+
         f->e_clk++;
-        if (!f->motor) {
-            continue;
+        for (d = 0; d < 2; d++) {
+            if (f->mech[d].motor) {
+                f->mech[d].angle += 6;
+                if (f->mech[d].angle >= TICKS_PER_TURN) {
+                    f->mech[d].angle -= TICKS_PER_TURN;
+                }
+            }
         }
-        f->angle += 6;
-        if (f->angle >= TICKS_PER_TURN) {
-            f->angle -= TICKS_PER_TURN;
+        if (!f->mech[f->drv_sel].motor) {
+            continue;
         }
         f->e_ticks += 6;
         while (f->e_ticks >= (unsigned int)(16 - f->ds)) {
@@ -738,7 +833,10 @@ static uint8_t m_pb_in(fdclle_t *f)
     if (wps_now(f)) {
         in |= 0x08;
     }
-    in &= (uint8_t)~0x40;       /* double sided */
+    in &= (uint8_t)~0x40;
+    if (f->single_sided) {
+        in |= 0x40;
+    }
     return (uint8_t)((f->m_pb & f->m_ddrb) | (in & ~f->m_ddrb));
 }
 
@@ -747,6 +845,15 @@ static void m_pb_out(fdclle_t *f)
     uint8_t out = (uint8_t)((f->m_pb & f->m_ddrb) | ~f->m_ddrb);
     int ds = (out >> 1) & 3;
     int odd = (out >> 4) & 1;
+    int sel = out & 1;
+
+    if (f->drv->type == DRIVE_TYPE_1001) {
+        sel = 0;
+    }
+    if (sel != f->drv_sel) {
+        f->drv_sel = sel;
+        f->bitpos_valid = 0;
+    }
 
     if (ds != f->ds) {
         f->ds = ds;
@@ -754,7 +861,7 @@ static void m_pb_out(fdclle_t *f)
     }
     if (odd != f->odd_hd) {
         f->odd_hd = odd;
-        head_moved(f, f->cyl, odd ? 0 : 1);
+        side_changed(f, (odd || f->single_sided) ? 0 : 1);
     }
 }
 
@@ -880,16 +987,24 @@ static void via_timers_update(fdclle_t *f, CLOCK c)
 static void via_pb_out(fdclle_t *f)
 {
     uint8_t out = (uint8_t)((f->v_orb & f->v_ddrb) | ~f->v_ddrb);
-    int motor = !((out >> 5) & 1);
+    int d;
 
-    if (motor != f->motor) {
-        f->motor = motor;
-        f->bitpos_valid = 0;
-        if (!motor) {
-            flush_track(f, f->side, f->cyl);
+    /* PB5/PB4 motor 0/1 (0 = on), PB3-2/PB1-0 stepper 0/1 */
+    for (d = 0; d < 2; d++) {
+        fdclle_mech_t *m = &f->mech[d];
+        int motor = !((out >> (5 - d)) & 1);
+
+        if (motor != m->motor) {
+            m->motor = motor;
+            if (d == f->drv_sel) {
+                f->bitpos_valid = 0;
+            }
+            if (!motor) {
+                flush_track(m, f->side, m->cyl);
+            }
         }
+        stepper(f, d, (out >> (d ? 0 : 2)) & 3);
     }
-    stepper(f, (out >> 2) & 3);
 }
 
 static void via_pcr_out(fdclle_t *f)
@@ -1047,7 +1162,7 @@ static uint8_t mem_read(fdclle_t *f, uint16_t addr)
         return f->shared[a - 0x400];
     }
     if (a >= 0x1800) {
-        return fdc_rom[a & 0x7ff];
+        return f->rom[a & 0x7ff];
     }
     return (uint8_t)(addr >> 8);
 }
@@ -1078,7 +1193,7 @@ static void mem_write(fdclle_t *f, uint16_t addr, uint8_t val)
 #ifdef FDCLLE_DEBUG
         if (a >= 0x403 && a <= 0x411 && val < 0x80) {
             log_message(fdclle_log, "%lu job %u result %02x cyl %d side %d motor %d",
-                        (unsigned long)f->clk, a - 0x403, val, f->cyl, f->side, f->motor);
+                        (unsigned long)f->clk, a - 0x403, val, f->mech[f->drv_sel].cyl, f->side, f->mech[f->drv_sel].motor);
         }
 #endif
         f->shared[a - 0x400] = val;
@@ -1551,7 +1666,8 @@ void fdclle_init(diskunit_context_t *drv)
     }
     f->drv = drv;
     f->shared = drv->drive_ram + 0x100;
-    f->wps_override = -1;
+    f->mech[0].wps_override = -1;
+    f->mech[1].wps_override = -1;
     name = lib_msprintf("fdclle%u", drv->mynumber);
     f->alarm = alarm_new(drv->cpu->alarm_context, name, fdclle_alarm, f);
     lib_free(name);
@@ -1561,12 +1677,16 @@ void fdclle_reset(diskunit_context_t *drv)
 {
     fdclle_t *f = &fdcl[drv->mynumber];
     CLOCK now = *(drv->clk_ptr);
+    int n;
 
     f->running = fdclle_active(drv);
     alarm_unset(f->alarm);
-    if (!f->running) {
+    if (!f->running || rom_index(drv->type) < 0) {
         return;
     }
+    n = rom_index(drv->type);   /* >= 0, checked by fdclle_active() */
+    f->rom = fdc_rom[n];
+    f->single_sided = (drv->type == DRIVE_TYPE_8050);
 
     memset(f->ram, 0, sizeof f->ram);
     f->m_pa = f->m_ddra = f->m_pb = f->m_ddrb = 0;
@@ -1584,9 +1704,10 @@ void fdclle_reset(diskunit_context_t *drv)
     f->ds = 3;
     f->mode_sel = 1;
     f->rw_sel = 1;
-    f->motor = 0;
+    f->mech[0].motor = f->mech[1].motor = 0;
     f->odd_hd = 1;
     f->side = 0;
+    f->drv_sel = 0;
     f->ready = f->brdy = f->sync = f->error = 1;
     f->bit_counter = 0;
     f->shift_reg = f->shift_reg_write = 0;
@@ -1603,45 +1724,48 @@ void fdclle_reset(diskunit_context_t *drv)
 void fdclle_shutdown(diskunit_context_t *drv)
 {
     fdclle_t *f = &fdcl[drv->mynumber];
+    int d;
 
-    flush_all(f);
-    free_tracks(f);
+    for (d = 0; d < 2; d++) {
+        flush_all(&f->mech[d]);
+        free_tracks(&f->mech[d]);
+    }
 }
 
-int fdclle_attach_image(struct disk_image_s *image, unsigned int dnr)
+int fdclle_attach_image(struct disk_image_s *image, unsigned int dnr, unsigned int drive)
 {
-    fdclle_t *f;
+    fdclle_mech_t *m;
 
-    if (dnr >= NUM_DISK_UNITS) {
+    if (dnr >= NUM_DISK_UNITS || drive > 1) {
         return -1;
     }
-    f = &fdcl[dnr];
+    m = &fdcl[dnr].mech[drive];
     if (image->type != DISK_IMAGE_TYPE_D80 && image->type != DISK_IMAGE_TYPE_D82) {
         return 0;
     }
-    f->image = image;
-    build_tracks(f);
+    m->image = image;
+    build_tracks(m);
     /* the light barrier sees the disk edge first: write protect */
-    f->wps_override = 1;
-    f->wps_until = f->clk + 500000;
+    m->wps_override = 1;
+    m->wps_until = fdcl[dnr].clk + 500000;
     return 0;
 }
 
-int fdclle_detach_image(struct disk_image_s *image, unsigned int dnr)
+int fdclle_detach_image(struct disk_image_s *image, unsigned int dnr, unsigned int drive)
 {
-    fdclle_t *f;
+    fdclle_mech_t *m;
 
-    if (dnr >= NUM_DISK_UNITS) {
+    if (dnr >= NUM_DISK_UNITS || drive > 1) {
         return -1;
     }
-    f = &fdcl[dnr];
-    if (f->image != image) {
+    m = &fdcl[dnr].mech[drive];
+    if (m->image != image) {
         return 0;
     }
-    flush_all(f);
-    free_tracks(f);
-    f->image = NULL;
-    f->wps_override = 1;
-    f->wps_until = f->clk + 500000;
+    flush_all(m);
+    free_tracks(m);
+    m->image = NULL;
+    m->wps_override = 1;
+    m->wps_until = fdcl[dnr].clk + 500000;
     return 0;
 }

@@ -117,6 +117,28 @@ static unsigned int zone_sectors(int zone)
     return s[zone];
 }
 
+/* 2040/3040/4040: 35 tracks, zones as on the 1541 */
+#define CBM2040_TRACKS 35
+
+static int track_zone_2040(unsigned int track)
+{
+    if (track <= 17) {
+        return 3;
+    } else if (track <= 24) {
+        return 2;
+    } else if (track <= 30) {
+        return 1;
+    }
+    return 0;
+}
+
+/* DOS 1 (2040, D67) has 20 sectors in zone 2, DOS 2 (3040/4040, D64) 19 */
+static unsigned int zone_sectors_2040(int zone, int dos1)
+{
+    static const unsigned int s[4] = { 17, 18, 19, 21 };
+    return (zone == 2 && dos1) ? 20 : s[zone];
+}
+
 /* ------------------------------------------------------------------------- */
 
 typedef struct gcr_track_s {
@@ -198,18 +220,23 @@ typedef struct fdclle_s {
     int drv_sel;                /* 6530 PB0 */
     int side;                   /* both heads of a drive select the same side */
     int single_sided;           /* 8050: 6530 PB6 = 1 */
-    int counter_stepper;        /* Micropolis: 0-1-2-3-0 is one track */
+    int counter_stepper;        /* binary stepper: counts per track, 0 = phases */
+    int fam2040;                /* 2040/3040/4040 */
+    unsigned int clk_ticks;     /* bit clock ticks per CPU cycle: 6 or 4 */
     const uint8_t *rom;
 
     fdclle_mech_t mech[2];      /* drive 0 and 1 */
 } fdclle_t;
 
 static fdclle_t fdcl[NUM_DISK_UNITS];
-/* controller ROMs: 0 = 1001, 1 = 8050, 2 = 8250 */
-static uint8_t fdc_rom[3][FDCLLE_ROM_SIZE];
-static int fdc_rom_loaded[3] = { 0, 0, 0 };
-/* the stepper lines are a binary counter, four counts per track */
-static int fdc_rom_counter_stepper[3] = { 0, 0, 0 };
+/* controller ROMs: 0 = 1001, 1 = 8050, 2 = 8250, 3 = 2040, 4 = 3040,
+   5 = 4040 */
+#define NUM_FDC_ROMS 6
+static uint8_t fdc_rom[NUM_FDC_ROMS][FDCLLE_ROM_SIZE];
+static int fdc_rom_loaded[NUM_FDC_ROMS];
+/* 8050 Micropolis: the stepper lines are a binary counter, four counts
+   per track */
+static int fdc_rom_counter_stepper[NUM_FDC_ROMS];
 
 /* controller ROMs for drives whose stepper lines count in binary
    (CRC32 of the 1 KB 6530 ROM); the IRQ routine adds or subtracts one
@@ -217,6 +244,13 @@ static int fdc_rom_counter_stepper[3] = { 0, 0, 0 };
 static const uint32_t counter_stepper_roms[] = {
     0xbab998c9,     /* 901885-04, DOS 2.7 Micropolis */
 };
+
+/* 2040/3040/4040: 35 tracks, 16 MHz bit clock, SYNC at the 6530,
+   BYTE READY only at the VIA */
+static int is_2040_family(unsigned int type)
+{
+    return type == DRIVE_TYPE_2040 || type == DRIVE_TYPE_3040 || type == DRIVE_TYPE_4040;
+}
 
 static uint8_t gcr_rom[0x800];
 static int gcr_rom_loaded = 0;
@@ -247,6 +281,12 @@ static int rom_index(unsigned int type)
             return 1;
         case DRIVE_TYPE_8250:
             return 2;
+        case DRIVE_TYPE_2040:
+            return 3;
+        case DRIVE_TYPE_3040:
+            return 4;
+        case DRIVE_TYPE_4040:
+            return 5;
         default:
             return -1;
     }
@@ -383,6 +423,8 @@ static void free_tracks(fdclle_mech_t *m)
     }
 }
 
+static void build_tracks_2040(fdclle_mech_t *m);
+
 static void build_tracks(fdclle_mech_t *m)
 {
     struct disk_image_s *img = m->image;
@@ -394,6 +436,10 @@ static void build_tracks(fdclle_mech_t *m)
 
     free_tracks(m);
     if (img == NULL) {
+        return;
+    }
+    if (img->type == DISK_IMAGE_TYPE_D64 || img->type == DISK_IMAGE_TYPE_D67) {
+        build_tracks_2040(m);
         return;
     }
     sides = (img->type == DISK_IMAGE_TYPE_D82) ? 2 : 1;
@@ -471,6 +517,79 @@ static void build_tracks(fdclle_mech_t *m)
                 put_bit(t, (n + off) % total, (tmp[n >> 3] >> (7 - (n & 7))) & 1);
             }
             lib_free(tmp);
+        }
+    }
+}
+
+/* 2040/3040/4040 (D67, D64): sectors evenly spread over the track,
+   header and data block as the 4040 writes them */
+static void build_tracks_2040(fdclle_mech_t *m)
+{
+    struct disk_image_s *img = m->image;
+    int dos1 = (img->type == DISK_IMAGE_TYPE_D67);
+    uint8_t sec[256];
+    uint8_t id1 = 0, id2 = 0;
+    unsigned int c;
+    disk_addr_t dadr;
+
+    dadr.track = 18;
+    dadr.sector = 0;
+    if (disk_image_read_sector(img, sec, &dadr) == 0) {
+        id1 = sec[0xa2];
+        id2 = sec[0xa3];
+    }
+
+    for (c = 0; c < CBM2040_TRACKS; c++) {
+        gcr_track_t *t = &m->trk[0][c];
+        unsigned int logtrk = c + 1;
+        int zone = track_zone_2040(logtrk);
+        unsigned int ns = zone_sectors_2040(zone, dos1);
+        /* bits per turn at the bit clock of the zone, 4 MHz / (16 - zone) */
+        unsigned int total = 800000u / (unsigned int)(16 - zone);
+        unsigned int n;
+        bitw_t w;
+
+        t->bits = total;
+        t->zone = zone;
+        t->data = lib_calloc(1, (total + 7) / 8);
+        w.buf = t->data;
+        w.max = total;
+
+        for (n = 0; n < ns; n++) {
+            uint8_t chk = 0;
+            unsigned int k;
+
+            dadr.track = logtrk;
+            dadr.sector = n;
+            memset(sec, 0, sizeof sec);
+            disk_image_read_sector(img, sec, &dadr);
+
+            w.pos = (unsigned int)(((uint64_t)n * total) / ns);
+            bw_sync(&w, 4);
+            bw_gcr(&w, 0x08);
+            bw_gcr(&w, (uint8_t)(n ^ logtrk ^ id2 ^ id1));
+            bw_gcr(&w, (uint8_t)n);
+            bw_gcr(&w, (uint8_t)logtrk);
+            bw_gcr(&w, id2);
+            bw_gcr(&w, id1);
+            bw_gcr(&w, 0x0f);
+            bw_gcr(&w, 0x0f);
+            for (k = 0; k < 9; k++) {
+                bw_gcr(&w, 0x00);
+            }
+            bw_sync(&w, 4);
+            bw_gcr(&w, 0x07);
+            for (k = 0; k < 256; k++) {
+                bw_gcr(&w, sec[k]);
+                chk ^= sec[k];
+            }
+            bw_gcr(&w, chk);
+            bw_gcr(&w, 0x00);
+            bw_gcr(&w, 0x00);
+            /* gap up to the next sector */
+            while (w.pos + 10 <= (unsigned int)(((uint64_t)(n + 1) * total) / ns)) {
+                bw_gcr(&w, 0x00);
+            }
         }
     }
 }
@@ -689,10 +808,10 @@ static void stepper(fdclle_t *f, int d, int stp)
             m->counts--;
         }
         m->stp = stp;
-        if (m->counts >= 4) {
+        if (m->counts >= f->counter_stepper) {
             m->counts = 0;
             head_moved(f, d, m->cyl + 1);
-        } else if (m->counts <= -4) {
+        } else if (m->counts <= -f->counter_stepper) {
             m->counts = 0;
             head_moved(f, d, m->cyl - 1);
         }
@@ -793,8 +912,8 @@ static void engine_bit(fdclle_t *f)
     }
 
     if (brdy != f->brdy) {
-        if (!brdy) {
-            f->so_pending = 1;
+        if (!brdy && !f->fam2040) {
+            f->so_pending = 1;      /* 8050: BYTE READY also at SO */
         }
         f->brdy = brdy;
     }
@@ -829,7 +948,7 @@ static void engine_run(fdclle_t *f, CLOCK c)
         if (!f->mech[f->drv_sel].motor) {
             continue;
         }
-        f->e_ticks += 6;
+        f->e_ticks += f->clk_ticks;
         while (f->e_ticks >= (unsigned int)(16 - f->ds)) {
             f->e_ticks -= (unsigned int)(16 - f->ds);
             engine_bit(f);
@@ -875,7 +994,7 @@ static uint8_t m_pb_in(fdclle_t *f)
         in |= 0x08;
     }
     in &= (uint8_t)~0x40;
-    if (f->single_sided) {
+    if (f->fam2040 ? f->sync : f->single_sided) {
         in |= 0x40;
     }
     return (uint8_t)((f->m_pb & f->m_ddrb) | (in & ~f->m_ddrb));
@@ -891,6 +1010,9 @@ static void m_pb_out(fdclle_t *f)
     if (f->drv->type == DRIVE_TYPE_1001) {
         sel = 0;
     }
+    if (f->fam2040) {
+        odd = 1;                /* single sided */
+    }
     if (sel != f->drv_sel) {
         f->drv_sel = sel;
         f->bitpos_valid = 0;
@@ -902,7 +1024,7 @@ static void m_pb_out(fdclle_t *f)
     }
     if (odd != f->odd_hd) {
         f->odd_hd = odd;
-        side_changed(f, (odd || f->single_sided) ? 0 : 1);
+        side_changed(f, (odd || f->single_sided || f->fam2040) ? 0 : 1);
     }
 }
 
@@ -1064,7 +1186,7 @@ static uint8_t via_read(fdclle_t *f, unsigned int reg, CLOCK c)
     via_timers_update(f, c);
     switch (reg & 0x0f) {
         case 0x0: {
-            uint8_t in = 0x7f | (f->sync ? 0x80 : 0x00);
+            uint8_t in = 0x7f | ((f->sync || f->fam2040) ? 0x80 : 0x00);
             f->v_ifr &= (uint8_t)~VIA_IFR_CB1;
             return (uint8_t)((f->v_orb & f->v_ddrb) | (in & ~f->v_ddrb));
         }
@@ -1424,15 +1546,10 @@ static void do_irq(fdclle_t *f, uint16_t vec, int brk)
 
 static int irq_pending(fdclle_t *f)
 {
+    /* only the 6530 timer; the IRQ output of the 6522 is not connected,
+       the 4040 polls IFR bit 7 for BYTE READY (as in MAME) */
     m_timer_update(f, f->clk);
-    via_timers_update(f, f->clk);
-    if (f->m_tie && f->m_tirq) {
-        return 1;
-    }
-    if (f->v_ifr & f->v_ier & 0x7f) {
-        return 1;
-    }
-    return 0;
+    return f->m_tie && f->m_tirq;
 }
 
 /* one instruction; returns 0 if the CPU is jammed */
@@ -1720,15 +1837,18 @@ void fdclle_reset(diskunit_context_t *drv)
     CLOCK now = *(drv->clk_ptr);
     int n;
 
+    n = rom_index(drv->type);
     f->running = fdclle_active(drv);
     alarm_unset(f->alarm);
-    if (!f->running || rom_index(drv->type) < 0) {
+    if (!f->running || n < 0) {
         return;
     }
-    n = rom_index(drv->type);   /* >= 0, checked by fdclle_active() */
     f->rom = fdc_rom[n];
     f->single_sided = (drv->type == DRIVE_TYPE_8050);
-    f->counter_stepper = fdc_rom_counter_stepper[n];
+    f->fam2040 = is_2040_family(drv->type);
+    /* 2040: the stepper lines count in binary, two counts per track */
+    f->counter_stepper = f->fam2040 ? 2 : (fdc_rom_counter_stepper[n] ? 4 : 0);
+    f->clk_ticks = f->fam2040 ? 4 : 6;      /* 16 MHz / 4 or 12 MHz / 2 */
 
     memset(f->ram, 0, sizeof f->ram);
     f->m_pa = f->m_ddra = f->m_pb = f->m_ddrb = 0;
@@ -1782,7 +1902,8 @@ int fdclle_attach_image(struct disk_image_s *image, unsigned int dnr, unsigned i
         return -1;
     }
     m = &fdcl[dnr].mech[drive];
-    if (image->type != DISK_IMAGE_TYPE_D80 && image->type != DISK_IMAGE_TYPE_D82) {
+    if (image->type != DISK_IMAGE_TYPE_D80 && image->type != DISK_IMAGE_TYPE_D82
+        && image->type != DISK_IMAGE_TYPE_D64 && image->type != DISK_IMAGE_TYPE_D67) {
         return 0;
     }
     m->image = image;

@@ -102,6 +102,7 @@
 #include "georam.h"
 #include "gs.h"
 #include "gmod2.h"
+#include "kff2hle.h"
 #include "gmod3.h"
 #include "hyperbasic.h"
 #include "ide64.h"
@@ -327,6 +328,9 @@ static const cmdline_option_t cmdline_options[] =
     { "-cartfp", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
       cart_attach_cmdline, (void *)CARTRIDGE_FUNPLAY, NULL, NULL,
       "<Name>", "Attach raw 128KiB Fun Play/Power Play cartridge image" },
+    { "-cartkff2", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
+      cart_attach_cmdline, (void *)CARTRIDGE_KFF2HLE, NULL, NULL,
+      "<Name>", "Attach Kung Fu Flash 2 (high-level emulation), <Name> = SD card image" },
     { "-cartgmod2", CALL_FUNCTION, CMDLINE_ATTRIB_NEED_ARGS,
       cart_attach_cmdline, (void *)CARTRIDGE_GMOD2, NULL, NULL,
       "<Name>", "Attach raw GMod2 cartridge image" },
@@ -538,6 +542,7 @@ int cart_cmdline_options_init(void)
         || comal80_cmdline_options_init() < 0
         || easyflash_cmdline_options_init() < 0
         || gmod2_cmdline_options_init() < 0
+        || kff2hle_cmdline_options_init() < 0
         || gmod3_cmdline_options_init() < 0
         || ide64_cmdline_options_init() < 0
         || ieeeflash64_cmdline_options_init() < 0
@@ -607,6 +612,7 @@ int cart_resources_init(void)
         || comal80_resources_init() < 0
         || easyflash_resources_init() < 0
         || gmod2_resources_init() < 0
+        || kff2hle_resources_init() < 0
         || gmod3_resources_init() < 0
         || ide64_resources_init() < 0
         || ltkernal_resources_init() < 0
@@ -660,6 +666,7 @@ void cart_resources_shutdown(void)
     comal80_resources_shutdown();
     easyflash_resources_shutdown();
     gmod2_resources_shutdown();
+    kff2hle_resources_shutdown();
     gmod3_resources_shutdown();
     ide64_resources_shutdown();
     ltkernal_resources_shutdown();
@@ -1014,6 +1021,8 @@ int cart_bin_attach(int type, const char *filename, uint8_t *rawcart)
             return generic_16kb_bin_attach(filename, rawcart);
         case CARTRIDGE_GMOD2:
             return gmod2_bin_attach(filename, rawcart);
+        case CARTRIDGE_KFF2HLE:
+            return kff2hle_bin_attach(filename, rawcart);
         case CARTRIDGE_GMOD3:
             return gmod3_bin_attach(filename, rawcart);
         case CARTRIDGE_GS:
@@ -1275,6 +1284,9 @@ void cart_attach(int type, uint8_t *rawcart)
             break;
         case CARTRIDGE_GMOD2:
             gmod2_config_setup(rawcart);
+            break;
+        case CARTRIDGE_KFF2HLE:
+            kff2hle_config_setup(rawcart);
             break;
         case CARTRIDGE_GMOD3:
             gmod3_config_setup(rawcart);
@@ -1897,6 +1909,9 @@ void cart_detach(int type)
         case CARTRIDGE_GMOD2:
             gmod2_detach();
             break;
+        case CARTRIDGE_KFF2HLE:
+            kff2hle_detach();
+            break;
         case CARTRIDGE_GMOD3:
             gmod3_detach();
             break;
@@ -2215,6 +2230,9 @@ void cartridge_init_config(void)
             case CARTRIDGE_GMOD2:
                 gmod2_config_init();
                 break;
+            case CARTRIDGE_KFF2HLE:
+                kff2hle_config_init();
+                break;
             case CARTRIDGE_GMOD3:
                 gmod3_config_init();
                 break;
@@ -2410,6 +2428,9 @@ void cartridge_reset(void)
 {
     cart_unset_alarms();
 
+    /* KFF2 (HLE) keeps running while unplugged, it sees every reset */
+    kff2hle_machine_reset();
+
     cart_reset_memptr();
 
     /* "IO Slot" */
@@ -2483,6 +2504,9 @@ void cartridge_reset(void)
             break;
         case CARTRIDGE_GMOD2:
             gmod2_reset();
+            break;
+        case CARTRIDGE_KFF2HLE:
+            kff2hle_reset();
             break;
         case CARTRIDGE_GMOD3:
             gmod3_reset();

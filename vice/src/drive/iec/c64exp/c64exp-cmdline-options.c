@@ -35,6 +35,9 @@
 
 static const cmdline_option_t cmdline_options[] =
 {
+    { "-iecieeecable", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "IECIEEECable", NULL,
+      "<Type>", "Connect the IEC bus to the IEEE-488 bus drives by a cable (0: none, 1: ATN, CLK-DAV, DATA-NRFD); give it before -drive#type" },
     { "-profdos1571", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "DriveProfDOS1571Name", NULL,
       "<Name>", "Specify name of Professional DOS 1571 ROM image" },

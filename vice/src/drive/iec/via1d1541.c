@@ -207,6 +207,10 @@ static void undump_prb(via_context_t *via_context, uint8_t byte)
         iecbus->drv_port = (((iecbus->cpu_port >> 4) & 0x4)
                             | (iecbus->cpu_port >> 7)
                             | ((iecbus->cpu_bus << 3) & 0x80));
+        if (iecbus->ieee_cable_update != NULL) {
+            /* IEC-IEEE cable: also pass the lines to the IEEE-488 side */
+            iecbus->ieee_cable_update();
+        }
     } else {
         iec_drive_write((uint8_t)(~byte), via1p->number);
     }
@@ -243,6 +247,10 @@ static void store_prb(via_context_t *via_context, uint8_t byte, uint8_t p_oldpb,
             iecbus->drv_port = (((iecbus->cpu_port >> 4) & 0x4)
                                 | (iecbus->cpu_port >> 7)
                                 | ((iecbus->cpu_bus << 3) & 0x80));
+            if (iecbus->ieee_cable_update != NULL) {
+                /* IEC-IEEE cable: also pass the lines to the IEEE-488 side */
+                iecbus->ieee_cable_update();
+            }
 
             DEBUG_IEC_BUS_WRITE(iecbus->drv_port);
         } else {

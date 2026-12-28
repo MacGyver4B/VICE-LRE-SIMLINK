@@ -38,6 +38,7 @@
 #include "iecbus.h"
 #include "iecdrive.h"
 #include "maincpu.h"
+#include "parallel.h"
 #include "types.h"
 
 /* #define DEBUG_IECBUS_VCD */
@@ -137,18 +138,124 @@ void c64iec_set_fast_data(int low)
     iec_update_ports();
 }
 
-void iec_update_ports(void)
+/* IEC bus to IEEE-488 bus cable (IECIEEECable), e.g. for an SFD 1001 with an
+   IEC DOS:  ATN -> ATN,  CLK <-> DAV,  DATA <-> NRFD,  all open collector.
+   The IEEE-488 drives keep their own lines on the parallel bus; the cable is
+   one more participant there (PARALLEL_IECCABLE) and one more on the IEC bus
+   (cable_iec_bus). */
+
+/* IEC lines pulled by the IEEE-488 side: 0x40 CLK, 0x80 DATA, 0 = low */
+static uint8_t cable_iec_bus = 0xff;
+/* IEEE-488 lines pulled by the IEC side, 1 = low */
+static uint8_t cable_atn = 0, cable_dav = 0, cable_nrfd = 0;
+static int cable_busy = 0;
+
+static void iec_recalc_ports(void)
 {
     unsigned int unit;
 
-    iecbus.cpu_port = iecbus.cpu_bus;
+    iecbus.cpu_port = iecbus.cpu_bus & cable_iec_bus;
     for (unit = 4; unit < 8 + NUM_DISK_UNITS; unit++) {
         iecbus.cpu_port &= iecbus.drv_bus[unit];
     }
 
     iecbus.drv_port = (((iecbus.cpu_port >> 4) & 0x4) | (iecbus.cpu_port >> 7) | ((iecbus.cpu_bus << 3) & 0x80));
+}
+
+static void cable_set_line(uint8_t *state, uint8_t low,
+                           void (*set)(uint8_t), void (*clr)(uint8_t))
+{
+    if (*state != low) {
+        *state = low;
+        if (low) {
+            set(PARALLEL_IECCABLE);
+        } else {
+            clr((uint8_t)~PARALLEL_IECCABLE);
+        }
+    }
+}
+
+/* IEC side -> IEEE-488 side */
+static void cable_to_ieee(void)
+{
+    unsigned int unit;
+    uint8_t iec = iecbus.cpu_bus;
+
+    for (unit = 4; unit < 8 + NUM_DISK_UNITS; unit++) {
+        iec &= iecbus.drv_bus[unit];
+    }
+    cable_set_line(&cable_atn, (iecbus.cpu_bus & 0x10) ? 0 : 1,
+                   parallel_set_atn, parallel_clr_atn);
+    cable_set_line(&cable_dav, (iec & 0x40) ? 0 : 1,
+                   parallel_set_dav, parallel_clr_dav);
+    cable_set_line(&cable_nrfd, (iec & 0x80) ? 0 : 1,
+                   parallel_set_nrfd, parallel_clr_nrfd);
+}
+
+void iec_update_ports(void)
+{
+    iec_recalc_ports();
+
+    if (iecbus_ieee_cable && !cable_busy) {
+        /* the IEEE-488 side may answer at once (ATN acknowledge of the SFD),
+           cable_after() then only updates cable_iec_bus */
+        cable_busy = 1;
+        cable_to_ieee();
+        cable_busy = 0;
+        iec_recalc_ports();
+    }
 
     IEC_DEBUG_PORTS();
+}
+
+/* IEEE-488 side -> IEC side */
+static void cable_after(uint8_t who, int line)
+{
+    uint8_t b = 0xff;
+
+    if (!(line & (PARALLEL_LINE_DAV | PARALLEL_LINE_NRFD))) {
+        return;
+    }
+    if (parallel_dav & (uint8_t)~PARALLEL_IECCABLE) {
+        b &= 0xbf;
+    }
+    if (parallel_nrfd & (uint8_t)~PARALLEL_IECCABLE) {
+        b &= 0x7f;
+    }
+    if (b != cable_iec_bus) {
+        cable_iec_bus = b;
+        iec_update_ports();
+    }
+}
+
+static const parallel_listener_t cable_listener = { NULL, cable_after };
+
+static void cable_changed(void)
+{
+    unsigned int dnr;
+
+    cable_busy = 1;
+    cable_set_line(&cable_atn, 0, parallel_set_atn, parallel_clr_atn);
+    cable_set_line(&cable_dav, 0, parallel_set_dav, parallel_clr_dav);
+    cable_set_line(&cable_nrfd, 0, parallel_set_nrfd, parallel_clr_nrfd);
+    cable_busy = 0;
+    cable_iec_bus = 0xff;
+    iecbus.ieee_cable_update = iecbus_ieee_cable ? iec_update_ports : NULL;
+
+    if (iecbus_ieee_cable) {
+        /* IEEE-488 drives have no IEC port, nothing else releases their slot */
+        for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
+            if (diskunit_context[dnr] != NULL
+                && !drive_check_iec((int)diskunit_context[dnr]->type)) {
+                iecbus.drv_bus[dnr + 8] = 0xff;
+            }
+        }
+        parallel_listener_add(&cable_listener);
+        cable_after(0, PARALLEL_LINE_DAV);
+    } else {
+        parallel_listener_remove(&cable_listener);
+    }
+    iec_update_ports();
 }
 
 void iec_update_ports_embedded(void)
@@ -178,7 +285,8 @@ iecbus_t *iecbus_drive_port(void)
 int iec_available_busses(void)
 {
     if (cartridge_type_enabled(CARTRIDGE_IEEE488) ||
-        cartridge_type_enabled(CARTRIDGE_IEEEFLASH64)) {
+        cartridge_type_enabled(CARTRIDGE_IEEEFLASH64) ||
+        iecbus_ieee_cable) {
         return IEC_BUS_IEC | IEC_BUS_IEEE;
     } else {
         return IEC_BUS_IEC;
@@ -188,6 +296,11 @@ int iec_available_busses(void)
 void c64iec_init(void)
 {
     iecbus_update_ports = iec_update_ports;
+    iecbus_ieee_cable_hook = cable_changed;
+    /* the resource is set before the machine is initialized */
+    if (iecbus_ieee_cable) {
+        cable_changed();
+    }
 }
 
 void c64iec_enable(int val)

@@ -86,6 +86,10 @@ typedef struct iecbus_s {
      * ANDed into drv_bus, 0xff when not driven
      */
     uint8_t drv_fast[IECBUS_NUM];
+
+    /*! set while the IEC-IEEE cable is used: updates the ports and the
+        cable; drives call it after changing their lines on the fast path */
+    void (*ieee_cable_update)(void);
 } iecbus_t;
 
 extern iecbus_t iecbus;
@@ -103,5 +107,11 @@ uint8_t iecbus_device_read(void);
 int iecbus_device_write(unsigned int unit, uint8_t data);
 
 extern void (*iecbus_update_ports)(void);
+
+/* IEC bus connected to the IEEE-488 bus by a cable (resource IECIEEECable,
+   0 = none, 1 = ATN, CLK-DAV, DATA-NRFD); the machine sets the hook */
+extern int iecbus_ieee_cable;
+extern void (*iecbus_ieee_cable_hook)(void);
+void iecbus_ieee_cable_set(int val);
 
 #endif

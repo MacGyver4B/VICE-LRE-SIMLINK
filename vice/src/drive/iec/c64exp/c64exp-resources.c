@@ -29,6 +29,7 @@
 
 #include "drive.h"
 #include "drivemem.h"
+#include "iecbus.h"
 #include "init.h"
 #include "lib.h"
 #include "profdos.h"
@@ -107,6 +108,25 @@ static int set_drive_parallel_cable(int val, void *param)
 
     return 0;
 }
+
+static int iec_ieee_cable = 0;
+
+static int set_iec_ieee_cable(int val, void *param)
+{
+    if (val < 0 || val > 1) {
+        return -1;
+    }
+    iec_ieee_cable = val;
+    iecbus_ieee_cable_set(val);
+
+    return 0;
+}
+
+static const resource_int_t resources_int[] = {
+    { "IECIEEECable", 0, RES_EVENT_SAME, NULL,
+      &iec_ieee_cable, set_iec_ieee_cable, NULL },
+    RESOURCE_INT_LIST_END
+};
 
 static int set_drive_profdos(int val, void *param)
 {
@@ -236,6 +256,9 @@ int c64exp_resources_init(void)
         lib_free(res_drive[4].name);
     }
 
+    if (resources_register_int(resources_int) < 0) {
+        return -1;
+    }
     return resources_register_string(resources_string);
 }
 

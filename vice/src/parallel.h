@@ -65,6 +65,7 @@ extern uint8_t parallel_bus;       /* data lines */
 #define PARALLEL_DRV2   0x10
 #define PARALLEL_DRV3   0x20
 #define PARALLEL_EXT    0x40    /* an additional device (e.g. outside VICE) */
+#define PARALLEL_IECCABLE 0x80  /* IEC bus behind a cable (IECIEEECable) */
 
 /* Lines, for listeners */
 #define PARALLEL_LINE_EOI   0x01

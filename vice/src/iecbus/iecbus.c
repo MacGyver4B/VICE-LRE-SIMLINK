@@ -57,6 +57,8 @@
 uint8_t (*iecbus_callback_read)(CLOCK) = NULL;
 void (*iecbus_callback_write)(uint8_t, CLOCK) = NULL;
 void (*iecbus_update_ports)(void) = NULL;
+int iecbus_ieee_cable = 0;
+void (*iecbus_ieee_cable_hook)(void) = NULL;
 
 iecbus_t iecbus;
 
@@ -200,6 +202,11 @@ void iecbus_init(void)
     iecbus.drv_port = IECBUS_DEVICE_READ_DATA
                       | IECBUS_DEVICE_READ_CLK
                       | IECBUS_DEVICE_READ_ATN;
+    /* not a bus line: set again by the machine if the cable is used */
+    iecbus.ieee_cable_update = NULL;
+    if (iecbus_ieee_cable && iecbus_ieee_cable_hook != NULL) {
+        iecbus_ieee_cable_hook();
+    }
 }
 
 void iecbus_cpu_undump(uint8_t data)
@@ -447,6 +454,11 @@ static void calculate_callback_index(void)
                      | (iecbus_device[6] << 14)
                      | (iecbus_device[7] << 16);
 
+    /* with the cable the IEEE-488 drives take part as well */
+    if (iecbus_ieee_cable) {
+        callback_index = ~0u;
+    }
+
     switch (callback_index) {
         case 0:
             iecbus_callback_read = iecbus_cpu_read_conf0;
@@ -550,6 +562,16 @@ void iecbus_status_set(unsigned int type, unsigned int unit, unsigned int enable
     }
 
     calculate_callback_index();
+}
+
+
+void iecbus_ieee_cable_set(int val)
+{
+    iecbus_ieee_cable = val;
+    calculate_callback_index();
+    if (iecbus_ieee_cable_hook != NULL) {
+        iecbus_ieee_cable_hook();
+    }
 }
 
 

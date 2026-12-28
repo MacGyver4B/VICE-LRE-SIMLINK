@@ -41,6 +41,7 @@
 #include "drive.h"
 #include "drivetypes.h"
 #include "fdc.h"
+#include "fdclle.h"
 #include "lib.h"
 #include "log.h"
 #include "snapshot.h"
@@ -819,6 +820,13 @@ static void int_fdc(CLOCK offset, void *data)
 
     rclk = diskunit_clk[fnum] - offset;
 
+    /* the controller runs at chip level: the jobs are its business */
+    if (fdclle_active(drv)) {
+        sysfdc->alarm_clk = rclk + 100000;
+        alarm_set(sysfdc->fdc_alarm, sysfdc->alarm_clk);
+        return;
+    }
+
 #ifdef FDC_DEBUG
     static int old_state[NUM_FDC] = { -1, -1 };
     if (sysfdc->fdc_state < FDC_RUN) {
@@ -1121,6 +1129,9 @@ int fdc_attach_image(disk_image_t *image, unsigned int unit, unsigned int drive)
 
     mech->wps_change += 2;
     mech->image = image;
+    if (sysfdc->drive_type == DRIVE_TYPE_1001 && drive == 0) {
+        fdclle_attach_image(image, unit - DRIVE_UNIT_MIN);
+    }
     return 0;
 }
 
@@ -1183,6 +1194,9 @@ int fdc_detach_image(disk_image_t *image, unsigned int unit, unsigned int drive)
     }
 
     mech->wps_change += 2;
+    if (sysfdc->drive_type == DRIVE_TYPE_1001 && drive == 0) {
+        fdclle_detach_image(image, unit - DRIVE_UNIT_MIN);
+    }
     mech->image = NULL;
     return 0;
 }

@@ -47,6 +47,7 @@ static char *fdc_rom_name_8250 = NULL;
 static char *fdc_rom_name_2040 = NULL;
 static char *fdc_rom_name_3040 = NULL;
 static char *fdc_rom_name_4040 = NULL;
+static char *fdc_rom_name_8280 = NULL;
 static char *dos_rom_name_2040 = NULL;
 static char *dos_rom_name_3040 = NULL;
 static char *dos_rom_name_4040 = NULL;
@@ -146,6 +147,14 @@ static int set_fdc_rom_name_4040(const char *val, void *param)
         return 0;
     }
     return fdclle_load_rom(DRIVE_TYPE_4040, fdc_rom_name_4040);
+}
+
+static int set_fdc_rom_name_8280(const char *val, void *param)
+{
+    if (util_string_set(&fdc_rom_name_8280, val)) {
+        return 0;
+    }
+    return fdclle_load_rom(DRIVE_TYPE_8280, fdc_rom_name_8280);
 }
 
 static int set_dos_rom_name_1001(const char *val, void *param)
@@ -262,6 +271,8 @@ static const resource_string_t resources_string[] = {
       &fdc_rom_name_3040, set_fdc_rom_name_3040, NULL },
     { "FDCName4040", "fdc4040-901466-04.bin", RES_EVENT_NO, NULL,
       &fdc_rom_name_4040, set_fdc_rom_name_4040, NULL },
+    { "FDCName8280", "fdc8280-300541-revB.bin", RES_EVENT_NO, NULL,
+      &fdc_rom_name_8280, set_fdc_rom_name_8280, NULL },
     { "DosName9000", DRIVE_ROM9000_NAME, RES_EVENT_NO, NULL,
       &dos_rom_name_9000, set_dos_rom_name_9000, NULL },
     { "DosName8280", DRIVE_ROM8280_NAME, RES_EVENT_NO, NULL,
@@ -288,6 +299,7 @@ void ieee_resources_shutdown(void)
     lib_free(fdc_rom_name_2040);
     lib_free(fdc_rom_name_3040);
     lib_free(fdc_rom_name_4040);
+    lib_free(fdc_rom_name_8280);
     lib_free(dos_rom_name_2040);
     lib_free(dos_rom_name_3040);
     lib_free(dos_rom_name_4040);

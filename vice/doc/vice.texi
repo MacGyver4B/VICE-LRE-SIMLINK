@@ -11098,7 +11098,9 @@ String specifying the filename of the IEEE488 ROM image.
 @vindex WAWIEEE488
 @item WAWIEEE488
 Boolean specifying whether the WAW IEEE-488 interface (6821 at $DE00-$DEFF) should be
-emulated or not. It has no ROM and needs a KERNAL with a driver.
+emulated or not. The card was also sold by JANN and REX Datentechnik and is
+rebuilt today as IEC64W. The KERNAL EPROM on the card is not emulated, use
+@code{-kernal} to load a KERNAL with a driver.
 
 @vindex IEEEFlash64
 @item IEEEFlash64

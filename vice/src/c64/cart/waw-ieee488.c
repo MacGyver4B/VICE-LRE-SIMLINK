@@ -40,7 +40,11 @@
 #include "waw-ieee488.h"
 
 /*
-    WAW IEEE-488 interface (schematic: "IEC64" rev 1.2, Dirk Wouters)
+    WAW IEEE-488 interface
+
+    Also sold by JANN Datentechnik and REX Datentechnik, rebuilt by Dirk
+    Wouters as IEC64W (https://dirkwouters.de/iec64w/). This follows his
+    schematic "IEC64" rev 1.2.
 
     A 6821 PIA selected by /IO1 only, so it is mirrored every 4 bytes in
     $DE00-$DEFF. The MeGALoDOS-IEEE KERNAL uses $DE5C-$DE5F.

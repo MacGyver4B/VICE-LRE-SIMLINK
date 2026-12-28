@@ -300,22 +300,71 @@ static uint8_t fdc_do_format_D40(unsigned int fnum, unsigned int dnr,
  * Format a disk in DOS2/80 track format
  */
 
-static uint8_t fdc_do_format_D80(unsigned int fnum, unsigned int dnr,
-                              unsigned int track, unsigned int sector,
-                              int buf, uint8_t *header)
+/* Write empty sectors to all tracks of a DOS2/80 disk, using the zone
+   tables the DOS put into the controller RAM ($0499 sectors per zone,
+   $04B0 zone limits), and set the disk ID */
+static uint8_t fdc_format_tracks_D80(unsigned int fnum, unsigned int dnr,
+                                     unsigned int ntracks, uint8_t *header)
 {
     int i;
     int ret;
     uint8_t rc = 0;
     disk_addr_t dadr;
     uint8_t sector_data[256];
+    unsigned int nsectors = 0;
 
     fdc_t *sysfdc = &fdc[fnum];
     mech_t *mech = &sysfdc->mechs[dnr];
 
-    if (!memcmp(sysfdc->iprom, &sysfdc->buffer[0x100], 0x300)) {
+    if (mech->image->read_only) {
+        return FDC_ERR_WPROT;
+    }
 
-        unsigned int ntracks, nsectors = 0;
+    memset(sector_data, 0, 256);
+
+    for (ret = 0, dadr.track = 1; ret == 0 && dadr.track <= ntracks; dadr.track++) {
+        if (dadr.track < 78) {
+            for (i = 3; i >= 0; i--) {
+                if (dadr.track < sysfdc->buffer[0xb0 + i]) {
+                    nsectors = sysfdc->buffer[0x99 + i];
+                    break;
+                }
+            }
+        } else {
+            for (i = 3; i >= 0; i--) {
+                if (dadr.track < sysfdc->buffer[0xb4 + i]) {
+                    nsectors = sysfdc->buffer[0x99 + i];
+                    break;
+                }
+            }
+        }
+        for (dadr.sector = 0; dadr.sector < nsectors; dadr.sector++) {
+            ret = disk_image_write_sector(mech->image, sector_data,
+                                          &dadr);
+            if (ret < 0) {
+                log_error(LOG_DEFAULT,
+                          "Could not update T:%u S:%u on disk image.",
+                          dadr.track, dadr.sector);
+                rc = FDC_ERR_DCHECK;
+                break;
+            }
+        }
+    }
+
+    file_system_bam_set_disk_id(fnum + DRIVE_UNIT_MIN, dnr, header);
+
+    return rc;
+}
+
+static uint8_t fdc_do_format_D80(unsigned int fnum, unsigned int dnr,
+                              unsigned int track, unsigned int sector,
+                              int buf, uint8_t *header)
+{
+    uint8_t rc = 0;
+
+    fdc_t *sysfdc = &fdc[fnum];
+
+    if (!memcmp(sysfdc->iprom, &sysfdc->buffer[0x100], 0x300)) {
         /* detected format code */
 #ifdef FDC_DEBUG
         log_message(fdc_log, "format code: ");
@@ -338,44 +387,9 @@ static uint8_t fdc_do_format_D80(unsigned int fnum, unsigned int dnr,
         log_message(fdc_log, "   sides=%d",
                     sysfdc->buffer[0xac]);
 #endif
-        if (mech->image->read_only) {
-            rc = FDC_ERR_WPROT;
-            return rc;
-        }
-        ntracks = (sysfdc->buffer[0xac] > 1) ? 154 : 77;
-
-        memset(sector_data, 0, 256);
-
-        for (ret = 0, dadr.track = 1; ret == 0 && dadr.track <= ntracks; dadr.track++) {
-            if (dadr.track < 78) {
-                for (i = 3; i >= 0; i--) {
-                    if (dadr.track < sysfdc->buffer[0xb0 + i]) {
-                        nsectors = sysfdc->buffer[0x99 + i];
-                        break;
-                    }
-                }
-            } else {
-                for (i = 3; i >= 0; i--) {
-                    if (dadr.track < sysfdc->buffer[0xb4 + i]) {
-                        nsectors = sysfdc->buffer[0x99 + i];
-                        break;
-                    }
-                }
-            }
-            for (dadr.sector = 0; dadr.sector < nsectors; dadr.sector++) {
-                ret = disk_image_write_sector(mech->image, sector_data,
-                                              &dadr);
-                if (ret < 0) {
-                    log_error(LOG_DEFAULT,
-                              "Could not update T:%u S:%u on disk image.",
-                              dadr.track, dadr.sector);
-                    rc = FDC_ERR_DCHECK;
-                    break;
-                }
-            }
-        }
-
-        file_system_bam_set_disk_id(fnum + DRIVE_UNIT_MIN, dnr, header);
+        rc = fdc_format_tracks_D80(fnum, dnr,
+                                   (sysfdc->buffer[0xac] > 1) ? 154 : 77,
+                                   header);
     }
     if (!rc) {
         rc = FDC_ERR_OK;
@@ -742,7 +756,19 @@ static uint8_t fdc_do_job_(unsigned int fnum, int buf,
                 rc = FDC_ERR_DRIVE;
             }
             break;
+        case 0xF2:
         case 0xF0:
+            if (DOS_IS_80(sysfdc->drive_type)) {
+                /* Speedos (8250 LP/SFD 1001) formats with job $F0 in its
+                   own controller ROM; bit 1 of the job selects two sides,
+                   the disk ID is always taken from the header of job 0 */
+                rc = fdc_format_tracks_D80(fnum, drv, (job & 0x02) ? 154 : 77,
+                                           &sysfdc->buffer[0x21]);
+                if (!rc) {
+                    rc = FDC_ERR_OK;
+                }
+                break;
+            }
             if (header[0] != disk_id[0] || header[1] != disk_id[1]) {
 #ifdef FDC_DEBUG
                 log_message(fdc_log, "do job F0: header '%c%c' != disk_id '%c%c'",

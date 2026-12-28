@@ -7083,7 +7083,8 @@ of the computer. Slower.
 @itemx Drive11ParallelCable
 integers controlling what type of parallel cable is emulated for drives 8 to 11
 (x64, x64sc, xscpu64, x128 and xplus4 only).
-x64, x64sc, xscpu64, x128: (0: None, 1: Standard, 2: Dolphin DOS 3, 3: Formel64)
+x64, x64sc, xscpu64, x128: (0: None, 1: Standard, 2: Dolphin DOS 3, 3: Formel64,
+4: 21sec Backup, 5: Multi-Speeder PIA)
 xplus4: (0: None, 1: Standard)
 
 @vindex Drive8DolphinDOS3
@@ -7479,7 +7480,8 @@ Set parallel cable type for drives 8-11 respectively
 (@code{Drive8ParallelCable}, @code{Drive9ParallelCable},
 @code{Drive10ParallelCable}, @code{Drive11ParallelCable})
 (x64, x64sc, xscpu64, x128 and xplus4 only).
-x64, x64sc, xscpu64, x128: (0: None, 1: Standard, 2: Dolphin DOS 3, 3: Formel64)
+x64, x64sc, xscpu64, x128: (0: None, 1: Standard, 2: Dolphin DOS 3, 3: Formel64,
+4: 21sec Backup, 5: Multi-Speeder PIA)
 xplus4: (0: None, 1: Standard)
 
 @findex -drive8idle

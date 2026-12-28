@@ -533,6 +533,11 @@ static UI_MENU_CALLBACK(set_par_callback)
             .callback = set_par_callback,                                       \
             .data     = (ui_callback_data_t)(DRIVE_PC_21SEC_BACKUP + (x << 16)) \
         },                                                                      \
+        {   .string   = "Multi-Speeder PIA",                                    \
+            .type     = MENU_ENTRY_OTHER_TOGGLE,                                \
+            .callback = set_par_callback,                                       \
+            .data     = (ui_callback_data_t)(DRIVE_PC_MS_PIA + (x << 16))       \
+        },                                                                      \
         SDL_MENU_LIST_END                                                       \
     };
 

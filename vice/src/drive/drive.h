@@ -219,8 +219,9 @@
 #define DRIVE_PC_DD3      2  /* dolphin-dos 3 userport cable */
 #define DRIVE_PC_FORMEL64 3  /* formel 64 cartridge */
 #define DRIVE_PC_21SEC_BACKUP 4  /* 21 second backup userport cable */
+#define DRIVE_PC_MS_PIA   5  /* Multi-Speeder: 6821 PIA wired to the userport */
 
-#define DRIVE_PC_NUM 5
+#define DRIVE_PC_NUM 6
 
 #define DRIVE_RPM_ONE                    100        /* 1 RPM */
 #define DRIVE_RPM_MAX                  34000        /* 340 RPM */

@@ -99,6 +99,22 @@ CIA#1   User port plug
 18, /PC     B, FLAG2
 
             8, /PC2  - pulled up via 2k7 to VCC (2)
+
+
+Multi-Speeder cable (6821 PIA at $5000 in the drive)
+
+PIA     User port plug
+ 2, PA0     C, PB0
+ 3, PA1     D, PB1
+ 4, PA2     E, PB2
+ 5, PA3     F, PB3
+ 6, PA4     H, PB4
+ 7, PA5     J, PB5
+ 8, PA6     K, PB6
+ 9, PA7     L, PB7
+
+40, CA1     8, PC2
+39, CA2     B, FLAG2
 */
 
 #define PC_PORT_STANDARD        0
@@ -117,6 +133,7 @@ static const int portmap[DRIVE_PC_NUM] = {
     PC_PORT_STANDARD, /* DRIVE_PC_DD3 */
     PC_PORT_FORMEL64, /* DRIVE_PC_FORMEL64 */
     PC_PORT_STANDARD, /* DRIVE_PC_21SEC_BACKUP */
+    PC_PORT_STANDARD, /* DRIVE_PC_MS_PIA */
 };
 
 static uint8_t parallel_cable_value(int type)
@@ -304,6 +321,11 @@ void parallel_cable_cpu_pulse(int type)
             switch (unit->parallel_cable) {
                 case DRIVE_PC_DD3:
                     dd3_set_signal(unit);
+                    break;
+                case DRIVE_PC_MS_PIA:
+                    /* PC2 goes low for one cycle */
+                    ms_pia_set_ca1(unit, 0);
+                    ms_pia_set_ca1(unit, 1);
                     break;
                 case DRIVE_PC_FORMEL64:
                     viacore_signal(unit->via1d1541, VIA_SIG_CB1, VIA_SIG_FALL);

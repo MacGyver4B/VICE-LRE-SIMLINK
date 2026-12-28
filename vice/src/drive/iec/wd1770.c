@@ -35,6 +35,7 @@
 #include "log.h"
 #include "types.h"
 #include "wd1770.h"
+#include "rotation.h"
 #include "fdd.h"
 #include "lib.h"
 #include "monitor.h"
@@ -1082,9 +1083,39 @@ void wd1770d_store(diskunit_context_t *drv, uint16_t addr, uint8_t byte)
     wd1770_store(drv->wd1770, (uint16_t)(addr & 3), byte);
 }
 
+/* Multi-Speeder/MS-NIBCOPY: Indexloch bei GCR-Images (G64/D64).
+   Das fdd-Modell des WD1770 dreht sich unabhaengig von der GCR-Rotation;
+   bei GCR-Images kommt der Index hier aus der GCR-Kopfposition: Loch =
+   die ersten 2 % der Spur (ca. 4 ms), Anfang = Anfang der Spurdaten im Image.
+   1570/1571: WD1770-Status Bit 1 (IP), solange der letzte Befehl Typ I oder
+   Force Interrupt war. 1571CR: MOS 5710 MFMREG0 ($2000) Bit 6 = 0 im Loch. */
+static int wd1770d_gcr_index(diskunit_context_t *drv, int *idx)
+{
+    drive_t *d = drv->drives[0];
+    unsigned int bits;
+
+    if (d == NULL || !d->GCR_image_loaded || d->GCR_current_track_size == 0) {
+        return 0;
+    }
+    rotation_rotate_disk(d);
+    bits = d->GCR_current_track_size << 3;
+    *idx = ((unsigned int)d->GCR_head_offset < bits / 50) ? 1 : 0;
+    return 1;
+}
+
 uint8_t wd1770d_read(diskunit_context_t *drv, uint16_t addr)
 {
-    return drv->cpu->cpu_last_data = wd1770_read(drv->wd1770, (uint16_t)(addr & 3));
+    uint8_t b = wd1770_read(drv->wd1770, (uint16_t)(addr & 3));
+    int idx;
+
+    if ((addr & 3) == 0 && wd1770d_gcr_index(drv, &idx)) {
+        if (drv->type == DRIVE_TYPE_1571CR) {
+            b = (uint8_t)((b & ~0x40) | (idx ? 0 : 0x40));
+        } else if ((drv->wd1770->cmd & 0x80) == 0 || (drv->wd1770->cmd & 0xf0) == 0xd0) {
+            b = (uint8_t)((b & ~WD_IP) | (idx ? WD_IP : 0));
+        }
+    }
+    return drv->cpu->cpu_last_data = b;
 }
 
 uint8_t wd1770d_peek(diskunit_context_t *drv, uint16_t addr)

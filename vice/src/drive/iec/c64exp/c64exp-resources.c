@@ -27,6 +27,7 @@
 #include "vice.h"
 #include <stdio.h>
 
+#include "dolphindos3.h"
 #include "drive.h"
 #include "drivemem.h"
 #include "iecbus.h"
@@ -54,6 +55,24 @@
 static char *profdos_1571_name = NULL;
 static char *supercard_name = NULL;
 static char *stardos_name = NULL;
+static char *multispeeder_name = NULL;
+static int multispeeder_rom_bank = 7;
+/* file that remembers the bank chosen with "n@RNROM" (the board keeps it in
+   the EEPROM of its ATmega, the FPGA version in its SPI flash) */
+static char *multispeeder_bank_file = NULL;
+
+/* rebuild the memory map of every drive using the Multi-Speeder */
+static void multispeeder_mem_reinit(void)
+{
+    int dnr;
+
+    for (dnr = 0; dnr < NUM_DISK_UNITS; dnr++) {
+        diskunit_context_t *unit = diskunit_context[dnr];
+        if (unit != NULL && unit->multispeeder) {
+            drivemem_init(unit);
+        }
+    }
+}
 
 static int set_drive_parallel_cable(int val, void *param)
 {
@@ -66,6 +85,7 @@ static int set_drive_parallel_cable(int val, void *param)
         case DRIVE_PC_DD3:
         case DRIVE_PC_FORMEL64:
         case DRIVE_PC_21SEC_BACKUP:
+        case DRIVE_PC_MS_PIA:
             break;
         default:
             return -1;
@@ -121,12 +141,6 @@ static int set_iec_ieee_cable(int val, void *param)
 
     return 0;
 }
-
-static const resource_int_t resources_int[] = {
-    { "IECIEEECable", 0, RES_EVENT_SAME, NULL,
-      &iec_ieee_cable, set_iec_ieee_cable, NULL },
-    RESOURCE_INT_LIST_END
-};
 
 static int set_drive_profdos(int val, void *param)
 {
@@ -197,6 +211,79 @@ static int set_drive_dd3(int val, void *param)
     return 0;
 }
 
+static int set_drive_multispeeder(int val, void *param)
+{
+    diskunit_context_t *unit = diskunit_context[vice_ptr_to_uint(param)];
+
+    unit->multispeeder = val ? 1 : 0;
+    dd3_init(unit);
+    drivemem_init(unit);
+
+    return 0;
+}
+
+static int set_multispeeder_name(const char *val, void *param)
+{
+    if (util_string_set(&multispeeder_name, val)) {
+        return 0;
+    }
+
+    if (multispeeder_load(multispeeder_name) < 0) {
+        return -1;
+    }
+    multispeeder_mem_reinit();
+    return 0;
+}
+
+static int set_multispeeder_rom_bank(int val, void *param)
+{
+    if (val < 0 || val > 7) {
+        return -1;
+    }
+    multispeeder_rom_bank = val;
+    multispeeder_set_rom_bank(val);
+    multispeeder_mem_reinit();
+    return 0;
+}
+
+/* The bank file holds one digit, 1-8, as in "n@RNROM". If it exists, it
+   selects the bank at start; every "n@RNROM" rewrites it. */
+static int set_multispeeder_bank_file(const char *val, void *param)
+{
+    FILE *f;
+    int c;
+
+    if (util_string_set(&multispeeder_bank_file, val)) {
+        return 0;
+    }
+    if (util_check_null_string(multispeeder_bank_file)) {
+        return 0;
+    }
+    f = fopen(multispeeder_bank_file, "r");
+    if (f != NULL) {
+        c = fgetc(f);
+        fclose(f);
+        if (c >= '1' && c <= '8') {
+            set_multispeeder_rom_bank(c - '1', NULL);
+        }
+    }
+    return 0;
+}
+
+void multispeeder_bank_changed(int bank)
+{
+    FILE *f;
+
+    if (util_check_null_string(multispeeder_bank_file)) {
+        return;
+    }
+    f = fopen(multispeeder_bank_file, "w");
+    if (f != NULL) {
+        fprintf(f, "%d\n", (bank & 7) + 1);
+        fclose(f);
+    }
+}
+
 static resource_int_t res_drive[] = {
     { NULL, DRIVE_PC_NONE, RES_EVENT_SAME, NULL,
       NULL, set_drive_parallel_cable, NULL },
@@ -208,6 +295,28 @@ static resource_int_t res_drive[] = {
       NULL, set_drive_stardos, NULL },
     { NULL, 0, RES_EVENT_SAME, NULL,
       NULL, set_drive_dd3, NULL },
+    { NULL, 0, RES_EVENT_SAME, NULL,
+      NULL, set_drive_multispeeder, NULL },
+    RESOURCE_INT_LIST_END
+};
+
+static int megalodos_mode = 0;
+
+static int set_megalodos_mode(int val, void *param)
+{
+    megalodos_mode = val ? 1 : 0;
+    megalodos_set_mode(megalodos_mode);
+    multispeeder_mem_reinit();
+    return 0;
+}
+
+static const resource_int_t resources_int[] = {
+    { "IECIEEECable", 0, RES_EVENT_SAME, NULL,
+      &iec_ieee_cable, set_iec_ieee_cable, NULL },
+    { "DriveMultiSpeederRomBank", 7, RES_EVENT_SAME, NULL,
+      &multispeeder_rom_bank, set_multispeeder_rom_bank, NULL },
+    { "DriveMegalodos", 0, RES_EVENT_SAME, NULL,
+      &megalodos_mode, set_megalodos_mode, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -219,6 +328,10 @@ static const resource_string_t resources_string[] =
       &supercard_name, set_supercard_name, NULL },
     { "DriveStarDosName", "", RES_EVENT_NO, NULL,
       &stardos_name, set_stardos_name, NULL },
+    { "DriveMultiSpeederName", "", RES_EVENT_NO, NULL,
+      &multispeeder_name, set_multispeeder_name, NULL },
+    { "DriveMultiSpeederBankFile", "", RES_EVENT_NO, NULL,
+      &multispeeder_bank_file, set_multispeeder_bank_file, NULL },
     RESOURCE_STRING_LIST_END
 };
 
@@ -244,6 +357,9 @@ int c64exp_resources_init(void)
         res_drive[4].name = lib_msprintf("Drive%iDolphinDos3", dnr + 8);
         res_drive[4].value_ptr = &(unit->dolphindos3);
         res_drive[4].param = vice_uint_to_ptr(dnr);
+        res_drive[5].name = lib_msprintf("Drive%iMultiSpeeder", dnr + 8);
+        res_drive[5].value_ptr = &(unit->multispeeder);
+        res_drive[5].param = vice_uint_to_ptr(dnr);
 
         if (resources_register_int(res_drive) < 0) {
             return -1;
@@ -254,6 +370,7 @@ int c64exp_resources_init(void)
         lib_free(res_drive[2].name);
         lib_free(res_drive[3].name);
         lib_free(res_drive[4].name);
+        lib_free(res_drive[5].name);
     }
 
     if (resources_register_int(resources_int) < 0) {
@@ -267,4 +384,7 @@ void c64exp_resources_shutdown(void)
     lib_free(profdos_1571_name);
     lib_free(supercard_name);
     lib_free(stardos_name);
+    lib_free(multispeeder_name);
+    lib_free(multispeeder_bank_file);
+    multispeeder_shutdown();
 }

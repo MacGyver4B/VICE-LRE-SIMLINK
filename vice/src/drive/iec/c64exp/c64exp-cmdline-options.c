@@ -47,6 +47,18 @@ static const cmdline_option_t cmdline_options[] =
     { "-stardos", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "DriveStarDosName", NULL,
       "<Name>", "Specify name of StarDOS ROM image" },
+    { "-multispeeder", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "DriveMultiSpeederName", NULL,
+      "<Name>", "Specify name of Multi-Speeder EPROM image (64 KB bank or 512 KB)" },
+    { "-multispeederbank", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "DriveMultiSpeederRomBank", NULL,
+      "<0-7>", "Select Multi-Speeder EPROM bank (7 = DolphinDOS 3 with PIA)" },
+    { "-megalodos", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "DriveMegalodos", (void *)1,
+      NULL, "MeGALoDOS (SuperRAM DOS DD) memory map for the drive with -driveNmultispeeder; -multispeeder = 512 KB flash image" },
+    { "-multispeederbankfile", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "DriveMultiSpeederBankFile", NULL,
+      "<Name>", "File that remembers the Multi-Speeder bank chosen with n@RNROM" },
     CMDLINE_LIST_END
 };
 
@@ -54,7 +66,7 @@ static cmdline_option_t cmd_drive[] =
 {
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
-      "<Type>", "Set parallel cable type (0: none, 1: standard, 2: Dolphin DOS 3, 3: Formel 64)" },
+      "<Type>", "Set parallel cable type (0: none, 1: standard, 2: Dolphin DOS 3, 3: Formel 64, 4: 21sec Backup, 5: Multi-Speeder PIA)" },
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, NULL, (void *)1,
       NULL, "Enable Professional DOS" },
@@ -79,6 +91,12 @@ static cmdline_option_t cmd_drive[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, NULL, (void *)0,
       NULL, "Disable DolphinDOS3" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (void *)1,
+      NULL, "Enable 1541 Multi-Speeder V3 (512 KB RAM)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (void *)0,
+      NULL, "Disable 1541 Multi-Speeder V3 (512 KB RAM)" },
     CMDLINE_LIST_END
 };
 
@@ -116,12 +134,18 @@ int c64exp_cmdline_options_init(void)
         cmd_drive[8].name = lib_msprintf("+drive%idd3", dnr + 8);
         cmd_drive[8].resource_name
             = lib_msprintf("Drive%iDolphinDos3", dnr + 8);
+        cmd_drive[9].name = lib_msprintf("-drive%imultispeeder", dnr + 8);
+        cmd_drive[9].resource_name
+            = lib_msprintf("Drive%iMultiSpeeder", dnr + 8);
+        cmd_drive[10].name = lib_msprintf("+drive%imultispeeder", dnr + 8);
+        cmd_drive[10].resource_name
+            = lib_msprintf("Drive%iMultiSpeeder", dnr + 8);
 
         if (cmdline_register_options(cmd_drive) < 0) {
             return -1;
         }
 
-        for (i = 0; i < 9; i++) {
+        for (i = 0; i < 11; i++) {
             lib_free(cmd_drive[i].name);
             lib_free(cmd_drive[i].resource_name);
         }

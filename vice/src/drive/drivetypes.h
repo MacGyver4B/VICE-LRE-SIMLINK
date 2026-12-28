@@ -218,6 +218,10 @@ typedef struct diskunit_context_s {
     int stardos;
     /* Is the DolphinDOS3 extension enabled? */
     int dolphindos3;
+    /* Is the 1541 Multi-Speeder V3 (512 KB RAM, 64 KB ROM bank, PIA) enabled? */
+    int multispeeder;
+    /* 512 KB banked SRAM of the Multi-Speeder (allocated on demand) */
+    uint8_t *multispeeder_ram;
 
     /* RTC context */
     rtc_ds1216e_t *ds1216;

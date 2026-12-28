@@ -75,6 +75,9 @@ typedef struct _mc6821_state {
     int CB2;
     int CB2state;
 
+    int CA1;    /* level of the CA1 input line, see mc6821core_set_ca1() (not
+                   part of the snapshot) */
+
     /* hooks that set the i/o lines */
     void (*set_pa)(struct _mc6821_state*);
     void (*set_pb)(struct _mc6821_state*);
@@ -104,6 +107,8 @@ void mc6821core_store(mc6821_state *ctx, int port /* rs1 */, int reg /* rs0 */, 
 #define MC6821_SIGNAL_CB1 2
 #define MC6821_SIGNAL_CB2 3
 void mc6821core_set_signal(mc6821_state *ctx, int line);
+/* set the level (0/1) of the CA1 input line, with edge detection */
+void mc6821core_set_ca1(mc6821_state *ctx, int level);
 int mc6821core_dump(mc6821_state *ctx);
 
 struct snapshot_module_s;

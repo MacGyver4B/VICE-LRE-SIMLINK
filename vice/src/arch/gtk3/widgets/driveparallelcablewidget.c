@@ -54,6 +54,7 @@ static const vice_gtk3_combo_entry_int_t parallel_cables_c64[] = {
     { "Dolphin DOS 3",  DRIVE_PC_DD3 },
     { "Formel 64",      DRIVE_PC_FORMEL64 },
     { "21sec Backup",   DRIVE_PC_21SEC_BACKUP },
+    { "Multi-Speeder PIA", DRIVE_PC_MS_PIA },
     { NULL,             -1 }
 };
 

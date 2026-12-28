@@ -73,6 +73,7 @@ typedef struct drive_dos_exp_s {
 static const drive_dos_exp_t expansions[] = {
     { "None",               NULL,                  NULL },
     { "Dolphin DOS 3",      "Drive%dDolphinDOS3",  drive_check_dolphindos3 },
+    { "Multi-Speeder V3 512KB", "Drive%dMultiSpeeder", drive_check_dolphindos3 },
     { "Professional DOS",   "Drive%dProfDOS",      drive_check_profdos },
     { "StarDOS",            "Drive%dStarDOS",      drive_check_stardos },
     { "Supercard+",         "Drive%dSuperCard",    drive_check_supercard },

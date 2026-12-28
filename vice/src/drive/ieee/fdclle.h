@@ -1,5 +1,5 @@
 /*
- * fdclle.h - Disk controller of the SFD 1001 at chip level.
+ * fdclle.h - Disk controller of the SFD 1001, 8050 and 8250 at chip level.
  *
  * Written by
  *  Claude (natas) <noreply@anthropic.com>
@@ -45,10 +45,10 @@ int fdclle_active(struct diskunit_context_s *drv);
 /* run the controller up to the clock of the DOS CPU */
 void fdclle_sync(struct diskunit_context_s *drv);
 
-int fdclle_attach_image(struct disk_image_s *image, unsigned int dnr);
-int fdclle_detach_image(struct disk_image_s *image, unsigned int dnr);
+int fdclle_attach_image(struct disk_image_s *image, unsigned int dnr, unsigned int drive);
+int fdclle_detach_image(struct disk_image_s *image, unsigned int dnr, unsigned int drive);
 
-/* controller ROM, resource FDCName1001 */
-int fdclle_load_rom(const char *name);
+/* controller ROM for a drive type: resources FDCName1001/8050/8250 */
+int fdclle_load_rom(unsigned int type, const char *name);
 
 #endif

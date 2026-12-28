@@ -160,44 +160,52 @@ static void drive_store_1001buffer4_ram(diskunit_context_t *drv, uint16_t addres
 
 static uint8_t drive_read_2040buffer1_ram(diskunit_context_t *drv, uint16_t address)
 {
+    fdclle_sync(drv);
     return drv->cpu->cpu_last_data = drv->drive_ram[(address & 0x3ff) + 0x100];
 }
 
 static void drive_store_2040buffer1_ram(diskunit_context_t *drv, uint16_t address, uint8_t byte)
 {
+    fdclle_sync(drv);
     drv->cpu->cpu_last_data = byte;
     drv->drive_ram[(address & 0x3ff) + 0x100] = byte;
 }
 
 static uint8_t drive_read_2040buffer2_ram(diskunit_context_t *drv, uint16_t address)
 {
+    fdclle_sync(drv);
     return drv->cpu->cpu_last_data = drv->drive_ram[(address & 0x3ff) + 0x500];
 }
 
 static void drive_store_2040buffer2_ram(diskunit_context_t *drv, uint16_t address, uint8_t byte)
 {
+    fdclle_sync(drv);
     drv->cpu->cpu_last_data = byte;
     drv->drive_ram[(address & 0x3ff) + 0x500] = byte;
 }
 
 static uint8_t drive_read_2040buffer3_ram(diskunit_context_t *drv, uint16_t address)
 {
+    fdclle_sync(drv);
     return drv->cpu->cpu_last_data = drv->drive_ram[(address & 0x3ff) + 0x900];
 }
 
 static void drive_store_2040buffer3_ram(diskunit_context_t *drv, uint16_t address, uint8_t byte)
 {
+    fdclle_sync(drv);
     drv->cpu->cpu_last_data = byte;
     drv->drive_ram[(address & 0x3ff) + 0x900] = byte;
 }
 
 static uint8_t drive_read_2040buffer4_ram(diskunit_context_t *drv, uint16_t address)
 {
+    fdclle_sync(drv);
     return drv->cpu->cpu_last_data = drv->drive_ram[(address & 0x3ff) + 0xd00];
 }
 
 static void drive_store_2040buffer4_ram(diskunit_context_t *drv, uint16_t address, uint8_t byte)
 {
+    fdclle_sync(drv);
     drv->cpu->cpu_last_data = byte;
     drv->drive_ram[(address & 0x3ff) + 0xd00] = byte;
 }

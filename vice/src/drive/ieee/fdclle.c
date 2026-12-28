@@ -62,6 +62,8 @@
 #include "drivetypes.h"
 #include "crc32.h"
 #include "fdclle.h"
+#include "sasille.h"
+#include "wd1797lle.h"
 #include "lib.h"
 #include "log.h"
 #include "sysfile.h"
@@ -173,7 +175,7 @@ typedef struct fdclle_s {
     int jammed;
 
     /* memory */
-    uint8_t ram[64];
+    uint8_t ram[128];           /* 6530: 64 bytes, 8280: 128 bytes */
     uint8_t *shared;            /* 4 KB, shared with the DOS CPU */
 
     /* 6530 */
@@ -222,6 +224,13 @@ typedef struct fdclle_s {
     int single_sided;           /* 8050: 6530 PB6 = 1 */
     int counter_stepper;        /* binary stepper: counts per track, 0 = phases */
     int fam2040;                /* 2040/3040/4040 */
+    int fam8280;                /* 8280: WD1797 instead of the GCR logic */
+    unsigned int clk_mul, clk_div;  /* controller clock / drive clock */
+    uint8_t fk5;                /* 8280: drive select, density, motor */
+    wd1797lle_t *wd;
+    int fam9000;                /* D9060/D9090: SASI at the 6522 */
+    sasille_t *sasi;
+    unsigned int req_seen;      /* REQ assertions already given to CA1 */
     unsigned int clk_ticks;     /* bit clock ticks per CPU cycle: 6 or 4 */
     const uint8_t *rom;
 
@@ -230,8 +239,8 @@ typedef struct fdclle_s {
 
 static fdclle_t fdcl[NUM_DISK_UNITS];
 /* controller ROMs: 0 = 1001, 1 = 8050, 2 = 8250, 3 = 2040, 4 = 3040,
-   5 = 4040 */
-#define NUM_FDC_ROMS 6
+   5 = 4040, 6 = 8280, 7 = D9060/D9090 */
+#define NUM_FDC_ROMS 8
 static uint8_t fdc_rom[NUM_FDC_ROMS][FDCLLE_ROM_SIZE];
 static int fdc_rom_loaded[NUM_FDC_ROMS];
 /* 8050 Micropolis: the stepper lines are a binary counter, four counts
@@ -287,6 +296,10 @@ static int rom_index(unsigned int type)
             return 4;
         case DRIVE_TYPE_4040:
             return 5;
+        case DRIVE_TYPE_8280:
+            return 6;
+        case DRIVE_TYPE_9000:
+            return 7;
         default:
             return -1;
     }
@@ -353,7 +366,10 @@ int fdclle_active(diskunit_context_t *drv)
 {
     int n = rom_index(drv->type);
 
-    return n >= 0 && fdc_rom_loaded[n] && gcr_rom_loaded
+    /* the 8280 has a WD1797 and needs no GCR ROM */
+    return n >= 0 && fdc_rom_loaded[n]
+           && (gcr_rom_loaded || drv->type == DRIVE_TYPE_8280
+               || drv->type == DRIVE_TYPE_9000)
            && drv->drives[0]->true_emulation;
 }
 
@@ -933,6 +949,24 @@ static void engine_bit(fdclle_t *f)
 /* run the read/write logic and the disk up to CPU clock c */
 static void engine_run(fdclle_t *f, CLOCK c)
 {
+    if (f->fam9000) {
+        f->e_clk = c;
+        return;
+    }
+    if (f->fam8280) {
+        int d;
+
+        wd1797lle_run(f->wd, c);
+        if (wd1797lle_drq_rose(f->wd)) {
+            f->so_pending = 1;  /* DRQ at SO */
+        }
+        for (d = 0; d < 2; d++) {
+            if (f->drv->drives[d] != NULL) {
+                f->drv->drives[d]->current_half_track = (unsigned int)(2 * wd1797lle_cyl(f->wd, d));
+            }
+        }
+        return;
+    }
     while (f->e_clk < c) {
         int d;
 
@@ -1147,10 +1181,73 @@ static void via_timers_update(fdclle_t *f, CLOCK c)
     }
 }
 
+/* D9060/D9090: SASI at the 6522 (MAME d9060.cpp): PA data, PB0 SEL,
+   PB1 RST, PB2 C/D, PB3 BSY, PB4/PB5 jumpers J14/J13 (heads), PB6 I/O,
+   PB7 MSG; CA1 REQ, CA2 ACK, CB2 low = PA drives the bus */
+static uint8_t sasi_bus_out(fdclle_t *f)
+{
+    if ((f->v_pcr & 0xe0) != 0xc0) {
+        return 0;                       /* CB2 not low: data not driven */
+    }
+    return (uint8_t)(f->v_ora & f->v_ddra);
+}
+
+static void sasi_req_update(fdclle_t *f)
+{
+    unsigned int n = sasille_req_count(f->sasi);
+
+    if (n != f->req_seen) {
+        f->req_seen = n;
+        via_ca1(f, 1, 0);               /* a new REQ: rising edge */
+    }
+}
+
+static uint8_t sasi_pb_in(fdclle_t *f)
+{
+    sasille_t *s = f->sasi;
+    int heads = sasille_heads(s);
+    uint8_t in = 0x03;
+
+    in |= (uint8_t)(sasille_cd(s) << 2);
+    in |= (uint8_t)(sasille_bsy(s) << 3);
+    in |= (uint8_t)((heads == 4) << 4);     /* J14: 1 = D9060 */
+    in |= (uint8_t)((heads != 4) << 5);     /* J13: 1 = D9090 */
+    in |= (uint8_t)(sasille_io(s) << 6);
+    in |= (uint8_t)(sasille_msg(s) << 7);
+    return in;
+}
+
+static uint8_t sasi_pa_in(fdclle_t *f)
+{
+    if (sasille_io(f->sasi)) {
+        return sasille_data(f->sasi);
+    }
+    return sasi_bus_out(f);
+}
+
+/* CA2 in pulse or handshake mode: an ACK after each access to ORA */
+static void sasi_ora_access(fdclle_t *f)
+{
+    unsigned int ca2 = (f->v_pcr >> 1) & 7;
+
+    if (ca2 == 4 || ca2 == 5) {
+        sasille_ack(f->sasi, sasi_bus_out(f));
+        sasi_req_update(f);
+    }
+}
+
 static void via_pb_out(fdclle_t *f)
 {
     uint8_t out = (uint8_t)((f->v_orb & f->v_ddrb) | ~f->v_ddrb);
     int d;
+
+    if (f->fam9000) {
+        uint8_t o = (uint8_t)(f->v_orb & f->v_ddrb);
+        sasille_rst(f->sasi, o & 0x02);
+        sasille_sel(f->sasi, o & 0x01, sasi_bus_out(f));
+        sasi_req_update(f);
+        return;
+    }
 
     /* PB5/PB4 motor 0/1 (0 = on), PB3-2/PB1-0 stepper 0/1 */
     for (d = 0; d < 2; d++) {
@@ -1172,6 +1269,9 @@ static void via_pb_out(fdclle_t *f)
 
 static void via_pcr_out(fdclle_t *f)
 {
+    if (f->fam9000) {
+        return;                         /* CA2/CB2 are read where needed */
+    }
     int ca2 = ((f->v_pcr & 0x0e) == 0x0c) ? 0 : 1;
     int cb2 = ((f->v_pcr & 0xe0) == 0xc0) ? 0 : 1;
 
@@ -1186,17 +1286,27 @@ static uint8_t via_read(fdclle_t *f, unsigned int reg, CLOCK c)
     via_timers_update(f, c);
     switch (reg & 0x0f) {
         case 0x0: {
-            uint8_t in = 0x7f | ((f->sync || f->fam2040) ? 0x80 : 0x00);
+            uint8_t in = f->fam9000 ? sasi_pb_in(f)
+                         : (uint8_t)(0x7f | ((f->sync || f->fam2040) ? 0x80 : 0x00));
             f->v_ifr &= (uint8_t)~VIA_IFR_CB1;
             return (uint8_t)((f->v_orb & f->v_ddrb) | (in & ~f->v_ddrb));
         }
         case 0x1:
         case 0xf: {
-            uint8_t in = (f->v_acr & 0x01) ? f->v_ira_latch : (uint8_t)GCR_DECODE(f->e, f->i);
+            uint8_t in, v;
+            if (f->fam9000) {
+                in = sasi_pa_in(f);
+            } else {
+                in = (f->v_acr & 0x01) ? f->v_ira_latch : (uint8_t)GCR_DECODE(f->e, f->i);
+            }
             if ((reg & 0x0f) == 0x1) {
                 f->v_ifr &= (uint8_t)~VIA_IFR_CA1;
             }
-            return (uint8_t)((f->v_ora & f->v_ddra) | (in & ~f->v_ddra));
+            v = (uint8_t)((f->v_ora & f->v_ddra) | (in & ~f->v_ddra));
+            if (f->fam9000 && (reg & 0x0f) == 0x1) {
+                sasi_ora_access(f);
+            }
+            return v;
         }
         case 0x2:
             return f->v_ddrb;
@@ -1244,6 +1354,9 @@ static void via_write(fdclle_t *f, unsigned int reg, uint8_t val, CLOCK c)
         case 0x1:
             f->v_ora = val;
             f->v_ifr &= (uint8_t)~VIA_IFR_CA1;
+            if (f->fam9000) {
+                sasi_ora_access(f);
+            }
             break;
         case 0xf:
             f->v_ora = val;
@@ -1304,9 +1417,61 @@ static void via_write(fdclle_t *f, unsigned int reg, uint8_t val, CLOCK c)
 /* ------------------------------------------------------------------------- */
 /* memory of the controller */
 
+/* 8280: RAM $0000-$007F, WD1797 $0080-$0083 (both mirrored up to $03FF),
+   shared RAM $0400-$13FF, latch FK5 $1400-$17FF, ROM $1800-$1FFF */
+static uint8_t fk5_read(fdclle_t *f)
+{
+    /* bit 3 DCHG, bit 4 TSID (two sided), bits 6/7 read 0 */
+    return (uint8_t)((f->fk5 & 0x27) | (wd1797lle_dskchg(f->wd) << 3) | 0x10);
+}
+
+static void fk5_write(fdclle_t *f, uint8_t val)
+{
+    int sel = (val & 0x01) ? 0 : ((val & 0x02) ? 1 : -1);
+
+    f->fk5 = val;
+    /* bit 0/1 drive select, bit 2 /DDEN (the 8280 uses MFM only),
+       bit 5 motor enable */
+    wd1797lle_select(f->wd, sel, (val & 0x20) ? 1 : 0);
+}
+
 static uint8_t mem_read(fdclle_t *f, uint16_t addr)
 {
     unsigned int a = addr & 0x1fff;
+
+    if (f->fam8280) {
+        if (a < 0x0400) {
+            if (a & 0x80) {
+                engine_run(f, f->clk);
+                return wd1797lle_read(f->wd, a & 3, f->clk);
+            }
+            return f->ram[a & 0x7f];
+        }
+        if (a < 0x1400) {
+            return f->shared[a - 0x400];
+        }
+        if (a < 0x1800) {
+            return fk5_read(f);
+        }
+        return f->rom[a & 0x7ff];
+    }
+    if (f->fam9000) {
+        /* RAM $0000-$007F, 6522 $0080-$008F (both mirrored up to $03FF),
+           shared RAM $0400-$13FF, ROM $1800-$1FFF */
+        if (a < 0x0400) {
+            if (a & 0x80) {
+                return via_read(f, a, f->clk);
+            }
+            return f->ram[a & 0x7f];
+        }
+        if (a < 0x1400) {
+            return f->shared[a - 0x400];
+        }
+        if (a >= 0x1800) {
+            return f->rom[a & 0x7ff];
+        }
+        return (uint8_t)(addr >> 8);
+    }
 
     if (a < 0x0400) {
         switch (a & 0xc0) {
@@ -1333,6 +1498,34 @@ static uint8_t mem_read(fdclle_t *f, uint16_t addr)
 static void mem_write(fdclle_t *f, uint16_t addr, uint8_t val)
 {
     unsigned int a = addr & 0x1fff;
+
+    if (f->fam8280) {
+        if (a < 0x0400) {
+            if (a & 0x80) {
+                engine_run(f, f->clk);
+                wd1797lle_write(f->wd, a & 3, val, f->clk);
+            } else {
+                f->ram[a & 0x7f] = val;
+            }
+        } else if (a < 0x1400) {
+            f->shared[a - 0x400] = val;
+        } else if (a < 0x1800) {
+            fk5_write(f, val);
+        }
+        return;
+    }
+    if (f->fam9000) {
+        if (a < 0x0400) {
+            if (a & 0x80) {
+                via_write(f, a, val, f->clk);
+            } else {
+                f->ram[a & 0x7f] = val;
+            }
+        } else if (a < 0x1400) {
+            f->shared[a - 0x400] = val;
+        }
+        return;
+    }
 
     if (a < 0x0400) {
         switch (a & 0xc0) {
@@ -1548,6 +1741,13 @@ static int irq_pending(fdclle_t *f)
 {
     /* only the 6530 timer; the IRQ output of the 6522 is not connected,
        the 4040 polls IFR bit 7 for BYTE READY (as in MAME) */
+    if (f->fam8280) {
+        return wd1797lle_intrq(f->wd);  /* INTRQ at IRQ */
+    }
+    if (f->fam9000) {
+        via_timers_update(f, f->clk);
+        return (f->v_ifr & f->v_ier & 0x7f) != 0;   /* 6522 at IRQ */
+    }
     m_timer_update(f, f->clk);
     return f->m_tie && f->m_tirq;
 }
@@ -1798,7 +1998,7 @@ void fdclle_sync(diskunit_context_t *drv)
     fdclle_t *f = &fdcl[drv->mynumber];
 
     if (f->running) {
-        run_to(f, *(drv->clk_ptr));
+        run_to(f, *(drv->clk_ptr) * f->clk_mul / f->clk_div);
     }
 }
 
@@ -1810,7 +2010,7 @@ static void fdclle_alarm(CLOCK offset, void *data)
     if (!f->running) {
         return;
     }
-    run_to(f, now);
+    run_to(f, now * f->clk_mul / f->clk_div);
     alarm_set(f->alarm, now + CPU_RUN_SLICE);
 }
 
@@ -1826,6 +2026,13 @@ void fdclle_init(diskunit_context_t *drv)
     f->shared = drv->drive_ram + 0x100;
     f->mech[0].wps_override = -1;
     f->mech[1].wps_override = -1;
+    f->clk_mul = f->clk_div = 1;
+    if (f->wd == NULL) {
+        f->wd = wd1797lle_new();
+    }
+    if (f->sasi == NULL) {
+        f->sasi = sasille_new();
+    }
     name = lib_msprintf("fdclle%u", drv->mynumber);
     f->alarm = alarm_new(drv->cpu->alarm_context, name, fdclle_alarm, f);
     lib_free(name);
@@ -1849,6 +2056,12 @@ void fdclle_reset(diskunit_context_t *drv)
     /* 2040: the stepper lines count in binary, two counts per track */
     f->counter_stepper = f->fam2040 ? 2 : (fdc_rom_counter_stepper[n] ? 4 : 0);
     f->clk_ticks = f->fam2040 ? 4 : 6;      /* 16 MHz / 4 or 12 MHz / 2 */
+    f->fam8280 = (drv->type == DRIVE_TYPE_8280);
+    f->fam9000 = (drv->type == DRIVE_TYPE_9000);
+    /* the 8280 controller runs at 1.5 MHz (12 MHz / 8), the DOS CPU of
+       VICE at 1 MHz */
+    f->clk_mul = f->fam8280 ? 3 : 1;
+    f->clk_div = f->fam8280 ? 2 : 1;
 
     memset(f->ram, 0, sizeof f->ram);
     f->m_pa = f->m_ddra = f->m_pb = f->m_ddrb = 0;
@@ -1875,8 +2088,16 @@ void fdclle_reset(diskunit_context_t *drv)
     f->shift_reg = f->shift_reg_write = 0;
     f->so_pending = 0;
 
-    f->clk = now;
-    f->e_clk = now;
+    f->clk = now * f->clk_mul / f->clk_div;
+    f->e_clk = f->clk;
+    if (f->fam8280) {
+        wd1797lle_reset(f->wd, f->clk);
+        fk5_write(f, 0);
+    }
+    if (f->fam9000) {
+        sasille_reset(f->sasi);
+        f->req_seen = sasille_req_count(f->sasi);
+    }
     cpu_reset(f);
     alarm_set(f->alarm, now + CPU_RUN_SLICE);
     log_message(fdclle_log, "unit %u: controller at chip level, start $%04x",
@@ -1901,6 +2122,20 @@ int fdclle_attach_image(struct disk_image_s *image, unsigned int dnr, unsigned i
     if (dnr >= NUM_DISK_UNITS || drive > 1) {
         return -1;
     }
+    if (image->type == DISK_IMAGE_TYPE_D90) {
+        if (fdcl[dnr].sasi == NULL) {
+            fdcl[dnr].sasi = sasille_new();
+        }
+        sasille_attach(fdcl[dnr].sasi, image);
+        return 0;
+    }
+    if (image->type == DISK_IMAGE_TYPE_D8280) {
+        if (fdcl[dnr].wd == NULL) {
+            fdcl[dnr].wd = wd1797lle_new();
+        }
+        wd1797lle_attach(fdcl[dnr].wd, (int)drive, image);
+        return 0;
+    }
     m = &fdcl[dnr].mech[drive];
     if (image->type != DISK_IMAGE_TYPE_D80 && image->type != DISK_IMAGE_TYPE_D82
         && image->type != DISK_IMAGE_TYPE_D64 && image->type != DISK_IMAGE_TYPE_D67) {
@@ -1920,6 +2155,18 @@ int fdclle_detach_image(struct disk_image_s *image, unsigned int dnr, unsigned i
 
     if (dnr >= NUM_DISK_UNITS || drive > 1) {
         return -1;
+    }
+    if (image->type == DISK_IMAGE_TYPE_D90) {
+        if (fdcl[dnr].sasi != NULL) {
+            sasille_detach(fdcl[dnr].sasi, image);
+        }
+        return 0;
+    }
+    if (image->type == DISK_IMAGE_TYPE_D8280) {
+        if (fdcl[dnr].wd != NULL) {
+            wd1797lle_detach(fdcl[dnr].wd, (int)drive, image);
+        }
+        return 0;
     }
     m = &fdcl[dnr].mech[drive];
     if (m->image != image) {

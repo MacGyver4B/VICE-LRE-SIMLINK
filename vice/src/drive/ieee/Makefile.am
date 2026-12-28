@@ -21,6 +21,12 @@ libdriveieee_a_SOURCES = \
 	fdc.h \
 	fdclle.c \
 	fdclle.h \
+	hd806x.c \
+	hd806x.h \
+	sasille.c \
+	sasille.h \
+	wd1797lle.c \
+	wd1797lle.h \
 	ieee-cmdline-options.c \
 	ieee-cmdline-options.h \
 	ieee-resources.c \

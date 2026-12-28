@@ -42,6 +42,10 @@
 #include "dolphindos3.h"
 #include "drive.h"
 #include "drivemem.h"
+#include "drivesync.h"
+#include "via.h"
+#include "viad.h"
+#include "via1d1541.h"
 #include "drivetypes.h"
 #include "iecdrive.h"
 #include "lib.h"
@@ -418,12 +422,19 @@ static void ms_cmdbuf_store(diskunit_context_t *drv, uint16_t addr, uint8_t byte
  */
 
 #define MEGA_FLASH_BANK_SIZE  0x2000
-#define MEGA_DOS_BANK         0x1d
+/* first flash bank of the DOS at $a000-$ffff (DriveMegalodosDosBank):
+   $18 MeGALoDOS V12 K27, $1d DolphinDos26ML */
+static int mega_dos_bank = 0x18;
+#define MEGA_DOS_BANK         mega_dos_bank
+/* $1280 switches to 2 MHz (DriveMegalodos2MHz) */
+static int mega_2mhz = 1;
 
 static int megalodos_mode = 0;
 
 static struct {
     uint8_t tb_on, fl_on, tbank, fbank, mhz2;
+    uint64_t dsh, esh;          /* GCR coder: read / write shift register */
+    int dcnt, ebits;
     uint8_t ram8k[0x2000];      /* $8000-$9fff */
     uint8_t ram4k[0x1000];      /* $3000-$3fff */
     uint8_t ram2k[0x0800];      /* $0800-$0fff */
@@ -432,6 +443,76 @@ static struct {
 void megalodos_set_mode(int on)
 {
     megalodos_mode = on;
+}
+
+void megalodos_set_dos_bank(int bank)
+{
+    mega_dos_bank = bank;
+}
+
+void megalodos_set_2mhz(int on)
+{
+    mega_2mhz = on;
+}
+
+/* GCR coder (CPLD V12): behaviour derived from the manual and from the way
+   MeGALoDOS V12 uses it. Every read of $1c01 shifts a GCR byte in, $1000 shows
+   the byte completed by it; $1740 takes a data byte, $1080 returns the next
+   GCR byte. Invalid GCR codes read as 0 here (unknown on the real board). */
+static const uint8_t mega_enc[16] = {
+    10, 11, 18, 19, 14, 15, 22, 23, 9, 25, 26, 27, 13, 29, 30, 21
+};
+
+static uint8_t mega_dec(unsigned int g)
+{
+    int i;
+    for (i = 0; i < 16; i++) {
+        if (mega_enc[i] == (g & 0x1f)) {
+            return (uint8_t)i;
+        }
+    }
+    return 0;
+}
+
+static uint8_t mega_via2_read(diskunit_context_t *drv, uint16_t addr)
+{
+    uint8_t v = via2d_read(drv, addr);
+    if ((addr & 0x0f) == 1) {
+        unsigned int d = drv->mynumber;
+        mega[d].dsh = (mega[d].dsh << 8) | v;
+        mega[d].dcnt = mega[d].dcnt % 5 + 1;
+    }
+    return v;
+}
+
+static uint8_t mega_coder_peek(diskunit_context_t *drv, uint16_t addr)
+{
+    unsigned int d = drv->mynumber;
+    if ((addr >> 8) != 0x10) {
+        return (uint8_t)(addr >> 8);
+    }
+    if (addr & 0x80) {
+        int n = mega[d].ebits;
+        return n >= 8 ? (uint8_t)(mega[d].esh >> (n - 8)) : (uint8_t)(mega[d].esh << (8 - n));
+    } else {
+        int k = mega[d].dcnt;       /* 2..5: byte k-2, bits 10(k-2).. */
+        unsigned int g;
+        if (k < 2) {
+            return 0;
+        }
+        g = (unsigned int)(mega[d].dsh >> (8 * k - 10 * (k - 1))) & 0x3ff;
+        return (uint8_t)((mega_dec(g >> 5) << 4) | mega_dec(g));
+    }
+}
+
+static uint8_t mega_coder_read(diskunit_context_t *drv, uint16_t addr)
+{
+    unsigned int d = drv->mynumber;
+    uint8_t v = mega_coder_peek(drv, addr);
+    if ((addr >> 8) == 0x10 && (addr & 0x80)) {
+        mega[d].ebits = mega[d].ebits > 8 ? mega[d].ebits - 8 : 0;
+    }
+    return drv->cpu->cpu_last_data = v;
 }
 
 static void mega_reg_store(diskunit_context_t *drv, uint16_t addr, uint8_t byte)
@@ -448,9 +529,8 @@ static void mega_reg_store(diskunit_context_t *drv, uint16_t addr, uint8_t byte)
             mega[dnr].fl_on = on;
             break;
         case 2:
-            if (on != mega[dnr].mhz2) {
-                log_message(LOG_DEFAULT, "MeGALoDOS: drive %u switches %s (2 MHz is not emulated).",
-                            dnr + 8, on ? "to 2 MHz" : "back to 1 MHz");
+            if (on != mega[dnr].mhz2 && mega_2mhz) {
+                drivesync_set_1571(drv, on);
             }
             mega[dnr].mhz2 = on;
             break;
@@ -460,19 +540,22 @@ static void mega_reg_store(diskunit_context_t *drv, uint16_t addr, uint8_t byte)
         case 6:
             mega[dnr].fbank = byte & 0x3f;
             break;
+        case 7:
+            if ((addr & 0xff) == 0x40) {
+                mega[dnr].esh = (mega[dnr].esh << 10) | (mega_enc[byte >> 4] << 5) | mega_enc[byte & 15];
+                mega[dnr].ebits += 10;
+            } else if ((addr & 0xff) == 0x80) {
+                mega[dnr].dcnt = mega[dnr].ebits = 0;
+            }
+            break;
+        case 3:
+            if (on) {
+                log_message(LOG_DEFAULT, "MeGALoDOS: RAM disk 3/4 switched on (not emulated).");
+            }
+            break;
         default:
             break;
     }
-}
-
-static uint8_t mega_open_read(diskunit_context_t *drv, uint16_t addr)
-{
-    return drv->cpu->cpu_last_data = (uint8_t)(addr >> 8);
-}
-
-static uint8_t mega_open_peek(diskunit_context_t *drv, uint16_t addr)
-{
-    return (uint8_t)(addr >> 8);
 }
 
 static uint8_t mega_tb_peek(diskunit_context_t *drv, uint16_t addr)
@@ -552,6 +635,10 @@ static void megalodos_reset(diskunit_context_t *drv)
     mega[dnr].fl_on = 0;
     mega[dnr].tbank = 0;
     mega[dnr].fbank = 0;
+    if (mega[dnr].mhz2) {
+        drivesync_set_1571(drv, 0);
+    }
+    mega[dnr].dcnt = mega[dnr].ebits = 0;
     mega[dnr].mhz2 = 0;
 }
 
@@ -567,7 +654,8 @@ static int megalodos_mem_init(diskunit_context_t *drv)
         drv->multispeeder_ram = lib_calloc(1, MULTISPEEDER_RAM_SIZE);
     }
     drivemem_set_func(cpud, 0x08, 0x10, mega_ram2k_read, mega_ram2k_store, mega_ram2k_peek, NULL, 0);
-    drivemem_set_func(cpud, 0x10, 0x18, mega_open_read, mega_reg_store, mega_open_peek, NULL, 0);
+    drivemem_set_func(cpud, 0x10, 0x18, mega_coder_read, mega_reg_store, mega_coder_peek, NULL, 0);
+    drivemem_set_func(cpud, 0x1c, 0x20, mega_via2_read, via2d_store, via2d_peek, NULL, 0);
     drivemem_set_func(cpud, 0x30, 0x40, mega_ram4k_read, mega_ram4k_store, mega_ram4k_peek, NULL, 0);
     drivemem_set_func(cpud, 0x40, 0x60, mega_tb_read, mega_tb_store, mega_tb_peek, NULL, 0);
     drivemem_set_func(cpud, 0x60, 0x80, mega_fl_read, ms_rom_store, mega_fl_peek, NULL, 0);

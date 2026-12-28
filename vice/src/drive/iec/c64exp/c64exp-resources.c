@@ -310,6 +310,28 @@ static int set_megalodos_mode(int val, void *param)
     return 0;
 }
 
+static int megalodos_dos_bank = 0x18;
+
+static int set_megalodos_dos_bank(int val, void *param)
+{
+    if (val < 0 || val > 0x3d) {
+        return -1;
+    }
+    megalodos_dos_bank = val;
+    megalodos_set_dos_bank(val);
+    multispeeder_mem_reinit();
+    return 0;
+}
+
+static int megalodos_2mhz = 1;
+
+static int set_megalodos_2mhz(int val, void *param)
+{
+    megalodos_2mhz = val ? 1 : 0;
+    megalodos_set_2mhz(megalodos_2mhz);
+    return 0;
+}
+
 static const resource_int_t resources_int[] = {
     { "IECIEEECable", 0, RES_EVENT_SAME, NULL,
       &iec_ieee_cable, set_iec_ieee_cable, NULL },
@@ -317,6 +339,10 @@ static const resource_int_t resources_int[] = {
       &multispeeder_rom_bank, set_multispeeder_rom_bank, NULL },
     { "DriveMegalodos", 0, RES_EVENT_SAME, NULL,
       &megalodos_mode, set_megalodos_mode, NULL },
+    { "DriveMegalodosDosBank", 0x18, RES_EVENT_SAME, NULL,
+      &megalodos_dos_bank, set_megalodos_dos_bank, NULL },
+    { "DriveMegalodos2MHz", 1, RES_EVENT_SAME, NULL,
+      &megalodos_2mhz, set_megalodos_2mhz, NULL },
     RESOURCE_INT_LIST_END
 };
 

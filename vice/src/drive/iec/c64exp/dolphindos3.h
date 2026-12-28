@@ -49,6 +49,8 @@ void multispeeder_shutdown(void);
    control registers instead of the Multi-Speeder decoder. Uses the image
    given with -multispeeder (512 KB flash, 64 banks of 8 KB). */
 void megalodos_set_mode(int on);
+void megalodos_set_dos_bank(int bank);
+void megalodos_set_2mhz(int on);
 /* in c64exp-resources.c: remember the bank chosen with "n@RNROM" */
 void multispeeder_bank_changed(int bank);
 

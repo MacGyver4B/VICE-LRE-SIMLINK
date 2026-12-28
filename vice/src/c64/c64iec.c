@@ -39,6 +39,7 @@
 #include "iecdrive.h"
 #include "maincpu.h"
 #include "types.h"
+#include "waw-ieee488.h"
 
 /* #define DEBUG_IECBUS_VCD */
 
@@ -177,6 +178,10 @@ iecbus_t *iecbus_drive_port(void)
 /* This function is called from ui_update_menus() */
 int iec_available_busses(void)
 {
+    if (waw_ieee488_enabled()) {
+        return IEC_BUS_IEC | IEC_BUS_IEEE;
+    }
+
     if (cartridge_type_enabled(CARTRIDGE_IEEE488) ||
         cartridge_type_enabled(CARTRIDGE_IEEEFLASH64)) {
         return IEC_BUS_IEC | IEC_BUS_IEEE;

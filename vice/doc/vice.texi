@@ -11093,6 +11093,11 @@ Boolean specifying whether the IEEE488 interface should be emulated or not.
 @item IEEE488Image
 String specifying the filename of the IEEE488 ROM image.
 
+@vindex WAWIEEE488
+@item WAWIEEE488
+Boolean specifying whether the WAW IEEE-488 interface (6821 at $DE5C) should be
+emulated or not. It has no ROM and needs a KERNAL with a driver.
+
 @vindex IEEEFlash64
 @item IEEEFlash64
 Boolean specifying whether the IEEE Flash! 64 interface should be emulated or not.
@@ -11801,6 +11806,13 @@ Remember to attach a suitable ROM image before enabling the module.
 @item -ieee488image <name>
 Set IEEE488 interface ROM image name
 (@code{IEEE488Image}).
+
+@findex -wawieee488, +wawieee488
+@item -wawieee488
+@itemx +wawieee488
+Enable/disable the WAW IEEE-488 interface
+(@code{WAWIEEE488=1}, @code{WAWIEEE488=0}).
+Must be given before the type of an IEEE-488 drive.
 
 @findex -ieeeflash64, +ieeeflash64
 @item -ieeeflash64

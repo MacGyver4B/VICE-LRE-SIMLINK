@@ -19,6 +19,8 @@ noinst_LIBRARIES = libdriveieee.a
 libdriveieee_a_SOURCES = \
 	fdc.c \
 	fdc.h \
+	fdclle.c \
+	fdclle.h \
 	ieee-cmdline-options.c \
 	ieee-cmdline-options.h \
 	ieee-resources.c \

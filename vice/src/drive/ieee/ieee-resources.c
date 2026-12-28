@@ -31,6 +31,7 @@
 #include "drive.h"
 #include "drivetypes.h"
 #include "driverom.h"
+#include "fdclle.h"
 #include "ieee-resources.h"
 #include "ieeerom.h"
 #include "lib.h"
@@ -40,6 +41,7 @@
 
 static char *dos_rom_name_2031 = NULL;
 static char *dos_rom_name_1001 = NULL;
+static char *fdc_rom_name_1001 = NULL;
 static char *dos_rom_name_2040 = NULL;
 static char *dos_rom_name_3040 = NULL;
 static char *dos_rom_name_4040 = NULL;
@@ -88,6 +90,14 @@ static int set_dos_rom_name_4040(const char *val, void *param)
     }
 
     return ieeerom_load_4040();
+}
+
+static int set_fdc_rom_name_1001(const char *val, void *param)
+{
+    if (util_string_set(&fdc_rom_name_1001, val)) {
+        return 0;
+    }
+    return fdclle_load_rom(fdc_rom_name_1001);
 }
 
 static int set_dos_rom_name_1001(const char *val, void *param)
@@ -147,6 +157,8 @@ static const resource_string_t resources_string[] = {
       &dos_rom_name_4040, set_dos_rom_name_4040, NULL },
     { "DosName1001", DRIVE_ROM1001_NAME, RES_EVENT_NO, NULL,
       &dos_rom_name_1001, set_dos_rom_name_1001, NULL },
+    { "FDCName1001", "fdc1001-251257-02a.bin", RES_EVENT_NO, NULL,
+      &fdc_rom_name_1001, set_fdc_rom_name_1001, NULL },
     { "DosName9000", DRIVE_ROM9000_NAME, RES_EVENT_NO, NULL,
       &dos_rom_name_9000, set_dos_rom_name_9000, NULL },
     RESOURCE_STRING_LIST_END
@@ -161,6 +173,7 @@ void ieee_resources_shutdown(void)
 {
     lib_free(dos_rom_name_2031);
     lib_free(dos_rom_name_1001);
+    lib_free(fdc_rom_name_1001);
     lib_free(dos_rom_name_2040);
     lib_free(dos_rom_name_3040);
     lib_free(dos_rom_name_4040);
